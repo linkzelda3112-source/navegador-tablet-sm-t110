@@ -1,0 +1,514 @@
+package com.gbahub;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.ClipData;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+/** El hub: biblioteca de juegos, "Continuar", importación de ROM y ajustes. */
+public final class MainActivity extends Activity {
+    private static final int REQ_ROMS = 1, REQ_FOLDER = 2, REQ_IMPORT_SAV = 3, REQ_EXPORT_SAV = 4;
+
+    private LinearLayout content;
+    private ScrollView scroll;
+    private Library.Game pending; // juego al que se aplica el guardado que se importa/exporta
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        Ui.init(this);
+        getWindow().setStatusBarColor(Ui.BG);
+        getWindow().setNavigationBarColor(Ui.BG);
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Ui.BG);
+        scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(content, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.setOnApplyWindowInsetsListener((v, ins) -> {
+            @SuppressWarnings("deprecation") int l = ins.getSystemWindowInsetLeft();
+            @SuppressWarnings("deprecation") int t = ins.getSystemWindowInsetTop();
+            @SuppressWarnings("deprecation") int r = ins.getSystemWindowInsetRight();
+            @SuppressWarnings("deprecation") int bt = ins.getSystemWindowInsetBottom();
+            v.setPadding(l, t, r, bt);
+            return ins;
+        });
+        setContentView(root);
+        refresh();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refresh();
+    }
+
+    // ------------------------------------------------------------------ pantalla principal
+
+    private void refresh() {
+        int scrollY = scroll.getScrollY();
+        content.removeAllViews();
+        List<Library.Game> games = Library.list(this);
+        int pad = Ui.dp(20);
+        content.setPadding(pad, Ui.dp(24), pad, Ui.dp(32));
+
+        // cabecera
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.addView(Ui.text(this, "GBA Hub", 32, Ui.TEXT, true));
+        TextView sub = Ui.text(this, games.isEmpty() ? "Tu biblioteca está vacía"
+                : games.size() + (games.size() == 1 ? " juego" : " juegos") + " en tu biblioteca", 14, Ui.MUTED, false);
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sl.topMargin = Ui.dp(6);
+        titles.addView(sub, sl);
+        head.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView cfg = Ui.button(this, "Ajustes", false, v -> showSettings());
+        cfg.setPadding(Ui.dp(16), Ui.dp(10), Ui.dp(16), Ui.dp(10));
+        head.addView(cfg);
+        content.addView(head);
+
+        // acciones
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        al.rightMargin = Ui.dp(5);
+        actions.addView(Ui.button(this, "+ Agregar ROMs", true, v -> pickRoms()), al);
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        bl.leftMargin = Ui.dp(5);
+        actions.addView(Ui.button(this, "Desde carpeta", false, v -> pickFolder()), bl);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ap.topMargin = Ui.dp(20);
+        content.addView(actions, ap);
+
+        if (games.isEmpty()) {
+            addEmptyState();
+        } else {
+            Library.Game recent = games.get(0).last > 0 ? games.get(0) : null;
+            if (recent != null) addHero(recent);
+            addGrid(games);
+        }
+        scroll.post(() -> scroll.scrollTo(0, scrollY));
+    }
+
+    private void addEmptyState() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(Ui.dp(22), Ui.dp(22), Ui.dp(22), Ui.dp(22));
+        card.setBackground(Ui.round(Ui.SURFACE, 24));
+        card.addView(Ui.text(this, "Empieza tu colección", 20, Ui.TEXT, true));
+        TextView d = Ui.text(this, "Toca «Agregar ROMs» y elige tus archivos .gba (o .zip). También puedes importar una carpeta entera. "
+                + "Usa solo copias de juegos que tengas legalmente.\n\nLa partida se guarda sola, igual que en el cartucho, "
+                + "y puedes hacer estados guardados en cualquier momento.", 14, Ui.MUTED, false);
+        d.setLineSpacing(Ui.dp(3), 1f);
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dl.topMargin = Ui.dp(10);
+        card.addView(d, dl);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tl.topMargin = Ui.dp(18);
+        card.addView(Ui.button(this, "Probar con la ROM de autotest", false, v -> {
+            if (Library.importAsset(this, "autotest.gba", "Autotest del emulador")) refresh();
+        }), tl);
+        TextView hint = Ui.text(this, "Si la pantalla se pone verde, la CPU, la memoria y las interrupciones funcionan bien.", 12, Ui.MUTED, false);
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hl.topMargin = Ui.dp(10);
+        card.addView(hint, hl);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cl.topMargin = Ui.dp(24);
+        content.addView(card, cl);
+    }
+
+    private void addHero(Library.Game g) {
+        TextView label = Ui.text(this, "CONTINUAR", 12, Ui.ACCENT, true);
+        label.setLetterSpacing(0.12f);
+        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ll.topMargin = Ui.dp(28);
+        content.addView(label, ll);
+
+        boolean hasState = Library.hasState(this, g);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.round(Ui.SURFACE, 24));
+        card.setPadding(Ui.dp(10), Ui.dp(10), Ui.dp(10), Ui.dp(16));
+        card.addView(new CoverView(this, g, 16, true));
+        TextView name = Ui.text(this, g.name, 20, Ui.TEXT, true);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nl.topMargin = Ui.dp(14);
+        nl.leftMargin = Ui.dp(8);
+        nl.rightMargin = Ui.dp(8);
+        card.addView(name, nl);
+        TextView meta = Ui.text(this, Ui.relTime(g.last) + "  ·  " + Ui.playTime(g.playMs) + " jugados", 13, Ui.MUTED, false);
+        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ml.topMargin = Ui.dp(5);
+        ml.leftMargin = Ui.dp(8);
+        card.addView(meta, ml);
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        b1.rightMargin = Ui.dp(5);
+        btns.addView(Ui.button(this, hasState ? "Reanudar" : "Jugar", true, v -> play(g, hasState)), b1);
+        if (hasState) {
+            LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            b2.leftMargin = Ui.dp(5);
+            btns.addView(Ui.button(this, "Desde el inicio", false, v -> play(g, false)), b2);
+        }
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bp.topMargin = Ui.dp(14);
+        bp.leftMargin = Ui.dp(8);
+        bp.rightMargin = Ui.dp(8);
+        card.addView(btns, bp);
+        card.setOnLongClickListener(v -> {
+            showOptions(g);
+            return true;
+        });
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cl.topMargin = Ui.dp(10);
+        content.addView(card, cl);
+    }
+
+    private void addGrid(List<Library.Game> games) {
+        TextView label = Ui.text(this, "TUS JUEGOS", 12, Ui.ACCENT, true);
+        label.setLetterSpacing(0.12f);
+        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ll.topMargin = Ui.dp(28);
+        content.addView(label, ll);
+        for (int i = 0; i < games.size(); i += 2) {
+            LinearLayout rowL = new LinearLayout(this);
+            rowL.setOrientation(LinearLayout.HORIZONTAL);
+            for (int k = 0; k < 2; k++) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (k == 0) lp.rightMargin = Ui.dp(7); else lp.leftMargin = Ui.dp(7);
+                if (i + k < games.size()) rowL.addView(card(games.get(i + k)), lp);
+                else rowL.addView(new View(this), lp);
+            }
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rp.topMargin = Ui.dp(14);
+            content.addView(rowL, rp);
+        }
+    }
+
+    private View card(Library.Game g) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.addView(new CoverView(this, g, 18, false));
+        TextView name = Ui.text(this, g.name, 14, Ui.TEXT, true);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nl.topMargin = Ui.dp(9);
+        nl.leftMargin = Ui.dp(3);
+        c.addView(name, nl);
+        TextView sub = Ui.text(this, g.sub, 12, Ui.MUTED, false);
+        sub.setSingleLine(true);
+        sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sl.topMargin = Ui.dp(3);
+        sl.leftMargin = Ui.dp(3);
+        c.addView(sub, sl);
+        c.setOnClickListener(v -> play(g, false));
+        c.setOnLongClickListener(v -> {
+            showOptions(g);
+            return true;
+        });
+        Ui.pressFx(c);
+        return c;
+    }
+
+    private void play(Library.Game g, boolean resume) {
+        Intent i = new Intent(this, GameActivity.class);
+        i.putExtra("id", g.id);
+        i.putExtra("resume", resume);
+        startActivity(i);
+    }
+
+    // ------------------------------------------------------------------ opciones de un juego
+
+    private void showOptions(Library.Game g) {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        final Dialog[] d = new Dialog[1];
+        body.addView(Ui.row(this, "Jugar desde el inicio", Ui.TEXT, v -> {
+            d[0].dismiss();
+            play(g, false);
+        }));
+        if (Library.hasState(this, g)) {
+            body.addView(Ui.row(this, "Reanudar donde lo dejaste", Ui.ACCENT, v -> {
+                d[0].dismiss();
+                play(g, true);
+            }));
+        }
+        body.addView(Ui.row(this, "Importar guardado (.sav)", Ui.TEXT, v -> {
+            d[0].dismiss();
+            pending = g;
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            startActivityForResult(i, REQ_IMPORT_SAV);
+        }));
+        if (Library.saveFile(this, g).exists()) {
+            body.addView(Ui.row(this, "Exportar guardado (.sav)", Ui.TEXT, v -> {
+                d[0].dismiss();
+                pending = g;
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("application/octet-stream");
+                i.putExtra(Intent.EXTRA_TITLE, g.id + ".sav");
+                startActivityForResult(i, REQ_EXPORT_SAV);
+            }));
+        }
+        body.addView(Ui.row(this, "Borrar guardado y estados", Ui.ACCENT2, v -> {
+            d[0].dismiss();
+            confirm("¿Borrar el guardado y los estados de «" + g.name + "»? No se puede deshacer.", "Borrar", () -> {
+                Library.deleteSaves(this, g);
+                refresh();
+            });
+        }));
+        body.addView(Ui.row(this, "Quitar de la biblioteca", Ui.ACCENT2, v -> {
+            d[0].dismiss();
+            confirm("¿Quitar «" + g.name + "» de la biblioteca? También se borran su guardado y sus estados.", "Quitar", () -> {
+                Library.delete(this, g);
+                refresh();
+            });
+        }));
+        d[0] = Ui.sheet(this, g.name, body);
+        d[0].show();
+    }
+
+    private void confirm(String msg, String ok, Runnable action) {
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setMessage(msg)
+                .setPositiveButton(ok, (dd, w) -> action.run())
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    // ------------------------------------------------------------------ ajustes
+
+    private View slider(String label, String key, int min, int max, int def, String unit) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(4), Ui.dp(6), Ui.dp(4), Ui.dp(10));
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        TextView name = Ui.text(this, label, 15, Ui.TEXT, true);
+        top.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        int cur = Prefs.getInt(this, key, def);
+        TextView val = Ui.text(this, cur + unit, 14, Ui.MUTED, false);
+        top.addView(val);
+        box.addView(top);
+        SeekBar sb = new SeekBar(this);
+        sb.setMax(max - min);
+        sb.setProgress(cur - min);
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar s, int p, boolean user) {
+                val.setText((p + min) + unit);
+                if (user) Prefs.putInt(MainActivity.this, key, p + min);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar s) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar s) {
+            }
+        });
+        box.addView(sb);
+        return box;
+    }
+
+    private View toggle(String label, String detail, String key, boolean def) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(4), Ui.dp(8), Ui.dp(4), Ui.dp(8));
+        LinearLayout txt = new LinearLayout(this);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        txt.addView(Ui.text(this, label, 15, Ui.TEXT, true));
+        if (detail != null) {
+            TextView dd = Ui.text(this, detail, 12, Ui.MUTED, false);
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dl.topMargin = Ui.dp(3);
+            txt.addView(dd, dl);
+        }
+        row.addView(txt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Switch sw = new Switch(this);
+        sw.setChecked(Prefs.getBool(this, key, def));
+        sw.setOnCheckedChangeListener((b, on) -> Prefs.putBool(this, key, on));
+        row.addView(sw);
+        return row;
+    }
+
+    private View orientation() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(4), Ui.dp(8), Ui.dp(4), Ui.dp(4));
+        box.addView(Ui.text(this, "Orientación del juego", 15, Ui.TEXT, true));
+        LinearLayout seg = new LinearLayout(this);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        String[] names = {"Automática", "Horizontal", "Vertical"};
+        TextView[] chips = new TextView[3];
+        int cur = Prefs.getInt(this, Prefs.ORIENT, 0);
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            TextView t = Ui.text(this, names[i], 13, Color.WHITE, true);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, Ui.dp(10), 0, Ui.dp(10));
+            chips[i] = t;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.rightMargin = i < 2 ? Ui.dp(6) : 0;
+            seg.addView(t, lp);
+            t.setOnClickListener(v -> {
+                Prefs.putInt(this, Prefs.ORIENT, idx);
+                for (int k = 0; k < 3; k++) chips[k].setBackground(Ui.round(k == idx ? Ui.ACCENT : Ui.SURFACE2, 14));
+            });
+        }
+        for (int k = 0; k < 3; k++) chips[k].setBackground(Ui.round(k == cur ? Ui.ACCENT : Ui.SURFACE2, 14));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sp.topMargin = Ui.dp(10);
+        box.addView(seg, sp);
+        return box;
+    }
+
+    private void showSettings() {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.addView(slider("Volumen", Prefs.VOLUME, 0, 100, 80, "%"));
+        body.addView(toggle("Imagen suavizada", "Desactívalo para ver los píxeles nítidos", Prefs.SMOOTH, true));
+        body.addView(toggle("Vibración al tocar", null, Prefs.HAPTIC, true));
+        body.addView(toggle("Mostrar FPS", null, Prefs.FPS, false));
+        body.addView(slider("Tamaño de los controles", Prefs.PAD_SCALE, 70, 130, 100, "%"));
+        body.addView(slider("Opacidad de los controles", Prefs.PAD_ALPHA, 20, 100, 60, "%"));
+        body.addView(orientation());
+        TextView note = Ui.text(this, "Los cambios se aplican la próxima vez que abras un juego.", 12, Ui.MUTED, false);
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nl.topMargin = Ui.dp(14);
+        nl.leftMargin = Ui.dp(4);
+        body.addView(note, nl);
+        Dialog d = Ui.sheet(this, "Ajustes", body);
+        d.show();
+    }
+
+    // ------------------------------------------------------------------ selectores de archivos
+
+    private void pickRoms() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        startActivityForResult(i, REQ_ROMS);
+    }
+
+    private void pickFolder() {
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_FOLDER);
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null) return;
+        if (req == REQ_ROMS) {
+            List<Uri> uris = new ArrayList<>();
+            ClipData cd = data.getClipData();
+            if (cd != null) for (int i = 0; i < cd.getItemCount(); i++) uris.add(cd.getItemAt(i).getUri());
+            else if (data.getData() != null) uris.add(data.getData());
+            importInBackground(uris, false);
+        } else if (req == REQ_FOLDER) {
+            Uri tree = data.getData();
+            if (tree != null) importInBackground(java.util.Collections.singletonList(tree), true);
+        } else if (req == REQ_IMPORT_SAV && pending != null && data.getData() != null) {
+            copySave(data.getData(), true);
+        } else if (req == REQ_EXPORT_SAV && pending != null && data.getData() != null) {
+            copySave(data.getData(), false);
+        }
+    }
+
+    private void importInBackground(List<Uri> sources, boolean isTree) {
+        Toast.makeText(this, "Importando…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            List<Uri> uris = isTree ? Library.scanTree(this, sources.get(0)) : sources;
+            int ok = Library.importUris(this, uris);
+            int total = uris.size();
+            runOnUiThread(() -> {
+                String msg = ok == 0 ? (total == 0 ? "No se encontraron ROM de GBA" : "Ese archivo no parece una ROM de GBA")
+                        : ok == 1 ? "Se agregó 1 juego" : "Se agregaron " + ok + " juegos";
+                if (ok > 0 && ok < total) msg += " (" + (total - ok) + " omitidos)";
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                refresh();
+            });
+        }, "import").start();
+    }
+
+    private void copySave(Uri uri, boolean toApp) {
+        final Library.Game g = pending;
+        pending = null;
+        new Thread(() -> {
+            boolean ok = false;
+            try {
+                File sav = Library.saveFile(this, g);
+                if (toApp) {
+                    try (InputStream in = getContentResolver().openInputStream(uri)) {
+                        if (in != null) {
+                            byte[] data = Library.readAll(in, 1 << 20);
+                            if (data.length > 0) {
+                                try (FileOutputStream o = new FileOutputStream(sav)) {
+                                    o.write(data);
+                                }
+                                // el estado automático dejaría de coincidir con el guardado importado
+                                //noinspection ResultOfMethodCallIgnored
+                                Library.stateFile(this, g, 0).delete();
+                                ok = true;
+                            }
+                        }
+                    }
+                } else {
+                    try (OutputStream o = getContentResolver().openOutputStream(uri); InputStream in = new FileInputStream(sav)) {
+                        if (o != null) {
+                            o.write(Library.readAll(in, 1 << 20));
+                            ok = true;
+                        }
+                    }
+                }
+            } catch (IOException | RuntimeException e) {
+                ok = false;
+            }
+            final boolean res = ok;
+            runOnUiThread(() -> {
+                Toast.makeText(this, res ? (toApp ? "Guardado importado" : "Guardado exportado") : "No se pudo copiar el guardado", Toast.LENGTH_LONG).show();
+                refresh();
+            });
+        }, "sav").start();
+    }
+}
