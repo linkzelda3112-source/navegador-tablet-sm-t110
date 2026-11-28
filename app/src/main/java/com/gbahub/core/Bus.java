@@ -25,6 +25,7 @@ final class Bus {
     boolean ime;
     int ie, iff;
     int waitMask; // IntrWait pendiente (máscara de interrupciones)
+    int waitPc;   // dirección a la que vuelve el SWI de espera
 
     int vcount;
     int dispstatFlags;
@@ -562,6 +563,7 @@ final class Bus {
         o.writeInt(ie);
         o.writeInt(iff);
         o.writeInt(waitMask);
+        o.writeInt(waitPc);
         o.writeInt(vcount);
         o.writeInt(dispstatFlags);
         for (int i = 0; i < 4; i++) {
@@ -591,6 +593,7 @@ final class Bus {
         ie = in.readInt();
         iff = in.readInt();
         waitMask = in.readInt();
+        waitPc = in.readInt();
         vcount = in.readInt();
         dispstatFlags = in.readInt();
         for (int i = 0; i < 4; i++) {

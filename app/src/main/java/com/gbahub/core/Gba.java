@@ -14,7 +14,7 @@ public final class Gba {
     public static final int AUDIO_RATE = Apu.RATE;
 
     private static final int LINE = 1232, HDRAW = 960, LINES = 228;
-    private static final int STATE_MAGIC = 0x47424131; // "GBA1"
+    private static final int STATE_MAGIC = 0x47424132; // "GBA2"
 
     private final Bus bus = new Bus();
     private final Cpu cpu;
@@ -62,6 +62,13 @@ public final class Gba {
     public String saveType() { return bus.save.typeName(); }
 
     public boolean isLoaded() { return loaded; }
+
+    /** Resumen del estado interno para diagnosticar cuelgues (lo muestra la opción "FPS y datos"). */
+    public String debugInfo() {
+        return String.format(java.util.Locale.US, "PC=%08X %s modo=%02X DISP=%04X IE=%04X IF=%04X IME=%d BLD=%04X/%02X%s%s",
+                cpu.r[15], cpu.fT ? "T" : "A", cpu.mode, bus.io[0], bus.ie, bus.iff, bus.ime ? 1 : 0, bus.io[0x50 >> 1],
+                bus.io[0x54 >> 1] & 31, bus.waitMask != 0 ? " ESPERA=" + Integer.toHexString(bus.waitMask) : "", bus.halted ? " HALT" : "");
+    }
 
     public void reset() {
         java.util.Arrays.fill(bus.ewram, 0);

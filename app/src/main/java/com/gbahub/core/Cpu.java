@@ -93,6 +93,14 @@ final class Cpu {
         r[15] = 0x08000000;
     }
 
+    /** SWI 0x00: reinicia la CPU sin borrar la memoria. */
+    void softReset() {
+        boolean ewram = bus.read8(0x03007FFA) != 0;
+        for (int i = 0x7E00; i < 0x8000; i += 4) bus.iwram[i >> 2] = 0;
+        reset();
+        if (ewram) r[15] = 0x02000000;
+    }
+
     private boolean cond(int c) {
         switch (c) {
             case 0: return fZ;
@@ -120,7 +128,7 @@ final class Cpu {
     void run(long limit) {
         final Bus b = bus;
         while (b.cycles < limit) {
-            if (b.waitMask != 0 && mode != 0x12) {
+            if (b.waitMask != 0 && r[15] == b.waitPc && mode != 0x12) {
                 if (Bios.waitSatisfied(this)) {
                     b.waitMask = 0;
                 } else if (b.irqLine && !fI) {

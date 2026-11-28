@@ -31,6 +31,7 @@ final class Bios {
         final int[] r = c.r;
         final Bus b = c.bus;
         switch (n) {
+            case 0x00: c.softReset(); break;
             case 0x01: ramReset(c, r[0]); break;
             case 0x02: case 0x03: b.halted = (b.ie & b.iff) == 0; break;
             case 0x04: intrWait(c, r[0], r[1]); break;
@@ -45,11 +46,16 @@ final class Bios {
             case 0x0D: r[0] = 0xBAAE187F; break;
             case 0x0E: bgAffine(c); break;
             case 0x0F: objAffine(c); break;
+            case 0x10: bitUnPack(c); break;
             case 0x11: lz77(c, false); break;
             case 0x12: lz77(c, true); break;
             case 0x13: huffman(c); break;
             case 0x14: rl(c, false); break;
             case 0x15: rl(c, true); break;
+            case 0x16: diff(c, false, false); break;
+            case 0x17: diff(c, true, false); break;
+            case 0x18: diff(c, false, true); break;
+            case 0x1F: midiKey2Freq(c); break;
             default: break;
         }
     }
@@ -63,6 +69,7 @@ final class Bios {
         b.ime = true;
         b.updateIrq();
         b.waitMask = mask;
+        b.waitPc = c.r[15];
     }
 
     private static void div(Cpu c, int num, int den) {
@@ -256,6 +263,63 @@ final class Bios {
             }
         }
         emit(b, dst, out, size, vram);
+    }
+
+    private static void bitUnPack(Cpu c) {
+        Bus b = c.bus;
+        int src = c.r[0], dst = c.r[1], info = c.r[2];
+        int len = b.read16(info), sw = b.read8(info + 2), dw = b.read8(info + 3), off = b.read32(info + 4);
+        boolean zero = off < 0;
+        off &= 0x7FFFFFFF;
+        if (sw == 0 || dw == 0) return;
+        int word = 0, pos = 0;
+        for (int i = 0; i < len; i++) {
+            int by = b.read8(src + i);
+            for (int j = 0; j < 8; j += sw) {
+                int v = (by >> j) & ((1 << sw) - 1);
+                if (v != 0 || zero) v += off;
+                word |= v << pos;
+                pos += dw;
+                if (pos >= 32) {
+                    b.write32(dst, word);
+                    dst += 4;
+                    word = 0;
+                    pos = 0;
+                }
+            }
+        }
+    }
+
+    /** Diff8bitUnFilter (WRAM / VRAM) y Diff16bitUnFilter. */
+    private static void diff(Cpu c, boolean vram, boolean w16) {
+        Bus b = c.bus;
+        int src = c.r[0], dst = c.r[1];
+        int size = b.read32(src) >>> 8;
+        src += 4;
+        byte[] out = new byte[size + 4];
+        if (!w16) {
+            int acc = 0;
+            for (int i = 0; i < size; i++) {
+                acc = (acc + b.read8(src + i)) & 0xFF;
+                out[i] = (byte) acc;
+            }
+        } else {
+            int acc = 0;
+            for (int i = 0; i + 1 < size; i += 2) {
+                acc = (acc + b.read16(src + i)) & 0xFFFF;
+                out[i] = (byte) acc;
+                out[i + 1] = (byte) (acc >> 8);
+            }
+        }
+        emit(b, dst, out, size, vram || w16);
+    }
+
+    private static void midiKey2Freq(Cpu c) {
+        Bus b = c.bus;
+        int[] r = c.r;
+        double freq = b.read32(r[0] + 4) & 0xFFFFFFFFL;
+        double e = (180.0 - (r[1] & 0xFF) - (r[2] & 0xFF) / 256.0) / 12.0;
+        r[0] = (int) (long) (freq / Math.pow(2.0, e));
     }
 
     private static void huffman(Cpu c) {

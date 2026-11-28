@@ -329,14 +329,14 @@ final class Ppu {
             int h = io[0x40 >> 1], v = io[0x44 >> 1];
             w0x1 = h >> 8;
             w0x2 = h & 0xFF;
-            if (w0x2 > W) w0x2 = W;
+            if (w0x2 > W || w0x1 > w0x2) w0x2 = W;
             w0y = inRange(y, v >> 8, v & 0xFF, H);
         }
         if (win1) {
             int h = io[0x42 >> 1], v = io[0x46 >> 1];
             w1x1 = h >> 8;
             w1x2 = h & 0xFF;
-            if (w1x2 > W) w1x2 = W;
+            if (w1x2 > W || w1x1 > w1x2) w1x2 = W;
             w1y = inRange(y, v >> 8, v & 0xFF, H);
         }
         int bld = io[0x50 >> 1];
@@ -401,8 +401,7 @@ final class Ppu {
     }
 
     private static boolean inRangeX(int x, int x1, int x2) {
-        if (x1 <= x2) return x >= x1 && x < x2;
-        return x >= x1 || x < x2;
+        return x >= x1 && x < x2;
     }
 
     private static int blend(int a, int b, int eva, int evb) {

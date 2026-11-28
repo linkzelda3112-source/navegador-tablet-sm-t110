@@ -408,7 +408,7 @@ public final class MainActivity extends Activity {
         body.addView(slider("Volumen", Prefs.VOLUME, 0, 100, 80, "%"));
         body.addView(toggle("Imagen suavizada", "Desactívalo para ver los píxeles nítidos", Prefs.SMOOTH, true));
         body.addView(toggle("Vibración al tocar", null, Prefs.HAPTIC, true));
-        body.addView(toggle("Mostrar FPS", null, Prefs.FPS, false));
+        body.addView(toggle("FPS y datos de depuración", "Muestra el estado interno en pantalla (útil si un juego se cuelga)", Prefs.FPS, false));
         body.addView(slider("Tamaño de los controles", Prefs.PAD_SCALE, 70, 130, 100, "%"));
         body.addView(slider("Opacidad de los controles", Prefs.PAD_ALPHA, 20, 100, 60, "%"));
         body.addView(orientation());

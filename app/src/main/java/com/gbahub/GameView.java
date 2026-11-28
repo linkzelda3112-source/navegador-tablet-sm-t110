@@ -75,6 +75,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
     private volatile int touchMask, keyMask, joyMask;
     private volatile boolean running, paused = true, fast, padHidden, hasFrame;
     private volatile int fps;
+    private volatile String crash, debug = "";
     private Thread thread;
 
     private final boolean smooth, haptic, showFps;
@@ -237,10 +238,25 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
 
                 boolean isFast = fast;
                 int n;
-                synchronized (gbaLock) {
-                    gba.setKeys(touchMask | keyMask | joyMask);
-                    gba.runFrame();
-                    n = gba.pullAudio(abuf);
+                try {
+                    synchronized (gbaLock) {
+                        gba.setKeys(touchMask | keyMask | joyMask);
+                        gba.runFrame();
+                        n = gba.pullAudio(abuf);
+                        if (showFps && (frameNo & 7) == 0) debug = gba.debugInfo();
+                    }
+                } catch (RuntimeException e) {
+                    StackTraceElement[] st = e.getStackTrace();
+                    String where = st.length > 0 ? st[0].getClassName().replace("com.gbahub.core.", "") + "." + st[0].getMethodName() + ":" + st[0].getLineNumber() : "";
+                    String info;
+                    synchronized (gbaLock) {
+                        info = gba.debugInfo();
+                    }
+                    crash = "Error del emulador: " + e.getClass().getSimpleName() + " " + e.getMessage() + " en " + where + "\n" + info;
+                    synchronized (drawLock) {
+                        drawFrame();
+                    }
+                    return;
                 }
                 frameNo++;
                 if (!isFast || (frameNo & 3) == 0) {
@@ -486,6 +502,29 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
                 textPaint.setTextSize(Ui.dp(11));
                 textPaint.setTextAlign(Paint.Align.LEFT);
                 c.drawText(fps + " fps", l.screen.left + Ui.dp(8), l.screen.top + Ui.dp(16), textPaint);
+                textPaint.setTextSize(Ui.dp(9));
+                String d = debug;
+                int per = Math.max(20, (int) (l.screen.width() / (Ui.dp(9) * 0.55f)));
+                for (int i = 0, y = 30; i < d.length() && y < 120; i += per, y += 11) {
+                    c.drawText(d.substring(i, Math.min(d.length(), i + per)), l.screen.left + Ui.dp(8), l.screen.top + Ui.dp(y), textPaint);
+                }
+                textPaint.setTextAlign(Paint.Align.CENTER);
+            }
+            String err = crash;
+            if (err != null) {
+                fill.setStyle(Paint.Style.FILL);
+                fill.setColor(0xE6B00020);
+                c.drawRect(l.screen.left, l.screen.top, l.screen.right, l.screen.top + Ui.dp(120), fill);
+                textPaint.setColor(0xFFFFFFFF);
+                textPaint.setTextSize(Ui.dp(10));
+                textPaint.setTextAlign(Paint.Align.LEFT);
+                int per = Math.max(20, (int) (l.screen.width() / (Ui.dp(10) * 0.55f)));
+                int y = 18;
+                for (String part : err.split("\n")) {
+                    for (int i = 0; i < part.length() && y < 115; i += per, y += 13) {
+                        c.drawText(part.substring(i, Math.min(part.length(), i + per)), l.screen.left + Ui.dp(8), l.screen.top + Ui.dp(y), textPaint);
+                    }
+                }
                 textPaint.setTextAlign(Paint.Align.CENTER);
             }
             drawTopButtons(c, l);
