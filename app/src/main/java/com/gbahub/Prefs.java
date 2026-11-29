@@ -15,6 +15,7 @@ final class Prefs {
     static final String PAD_SCALE = "padScale";  // 70..130 (%)
     static final String PAD_ALPHA = "padAlpha";  // 20..100 (%)
     static final String FPS = "showFps";
+    static final String HIDEPAD = "hidePad";     // ocultar los controles táctiles cuando hay un mando conectado
     static final String ORIENT = "orient";       // 0 automática, 1 horizontal, 2 vertical
 
     private static SharedPreferences sp(Context c) {
@@ -27,6 +28,10 @@ final class Prefs {
 
     static boolean getBool(Context c, String k, boolean def) {
         return sp(c).getBoolean(k, def);
+    }
+
+    static void remove(Context c, String k) {
+        sp(c).edit().remove(k).apply();
     }
 
     static void putInt(Context c, String k, int v) {

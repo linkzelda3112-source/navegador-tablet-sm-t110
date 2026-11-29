@@ -39,6 +39,20 @@ final class Ui {
         return g;
     }
 
+    /** Degradado diagonal con esquinas redondeadas (botones principales, tarjetas destacadas). */
+    static GradientDrawable grad(int from, int to, float radiusDp) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{from, to});
+        g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
+    /** Superficie con borde fino luminoso, para dar relieve sobre el fondo oscuro. */
+    static GradientDrawable panel(int color, float radiusDp) {
+        GradientDrawable g = round(color, radiusDp);
+        g.setStroke(Math.max(1, dp(1)), 0x1FFFFFFF);
+        return g;
+    }
+
     static TextView text(Context c, CharSequence s, float sp, int color, boolean bold) {
         TextView t = new TextView(c);
         t.setText(s);
@@ -65,7 +79,7 @@ final class Ui {
         TextView t = text(c, label, 15, filled ? 0xFFFFFFFF : TEXT, true);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(20), dp(13), dp(20), dp(13));
-        t.setBackground(round(filled ? ACCENT : SURFACE2, 28));
+        t.setBackground(filled ? grad(ACCENT, 0xFF4E7BFF, 28) : panel(SURFACE2, 28));
         t.setOnClickListener(l);
         pressFx(t);
         return t;
@@ -75,7 +89,7 @@ final class Ui {
     static TextView row(Context c, String label, int textColor, View.OnClickListener l) {
         TextView t = text(c, label, 16, textColor, true);
         t.setPadding(dp(18), dp(15), dp(18), dp(15));
-        t.setBackground(round(SURFACE2, 16));
+        t.setBackground(panel(SURFACE2, 16));
         t.setOnClickListener(l);
         pressFx(t);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -91,7 +105,7 @@ final class Ui {
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(20), dp(20), dp(14));
-        box.setBackground(round(SURFACE, 26));
+        box.setBackground(panel(SURFACE, 26));
         if (title != null) {
             TextView t = text(c, title, 20, TEXT, true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

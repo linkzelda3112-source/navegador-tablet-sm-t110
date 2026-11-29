@@ -49,7 +49,8 @@ public final class MainActivity extends Activity {
         getWindow().setNavigationBarColor(Ui.BG);
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Ui.BG);
+        root.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFF1A1240, Ui.BG, 0xFF080612}));
         scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         content = new LinearLayout(this);
@@ -170,7 +171,7 @@ public final class MainActivity extends Activity {
         boolean hasState = Library.hasState(this, g);
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.round(Ui.SURFACE, 24));
+        card.setBackground(Ui.panel(Ui.SURFACE, 24));
         card.setPadding(Ui.dp(10), Ui.dp(10), Ui.dp(10), Ui.dp(16));
         card.addView(new CoverView(this, g, 16, true));
         TextView name = Ui.text(this, g.name, 20, Ui.TEXT, true);
@@ -540,6 +541,55 @@ public final class MainActivity extends Activity {
         return row;
     }
 
+    // ------------------------------------------------------------------ asignar botones
+
+    /** Una fila por acción con su tecla actual; al tocarla se espera a que presiones el botón nuevo. */
+    private void showMapping() {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        TextView hint = Ui.text(this, "Toca una acción y luego presiona el botón del mando (o tecla) que quieras usar.", 12, Ui.MUTED, false);
+        hint.setPadding(Ui.dp(4), 0, Ui.dp(4), Ui.dp(10));
+        body.addView(hint);
+        final TextView[] rows = new TextView[Controls.ACTIONS.length];
+        final Runnable refresh = () -> {
+            for (int i = 0; i < rows.length; i++) rows[i].setText(Controls.NAMES[i] + "   ·   " + Controls.keyName(Controls.get(this, i)));
+        };
+        for (int i = 0; i < rows.length; i++) {
+            final int idx = i;
+            rows[i] = Ui.row(this, "", Ui.TEXT, v -> captureKey(idx, refresh));
+            body.addView(rows[i]);
+        }
+        body.addView(Ui.row(this, "Restablecer valores", Ui.ACCENT2, v -> {
+            Controls.reset(this);
+            refresh.run();
+        }));
+        refresh.run();
+        Ui.sheet(this, "Asignar botones", body).show();
+    }
+
+    private void captureKey(int idx, Runnable done) {
+        TextView msg = Ui.text(this, "Presiona el botón para «" + Controls.NAMES[idx] + "»…\n\n(Atrás cancela)", 16, Ui.TEXT, true);
+        msg.setGravity(Gravity.CENTER);
+        msg.setPadding(Ui.dp(10), Ui.dp(30), Ui.dp(10), Ui.dp(30));
+        Dialog d = Ui.sheet(this, null, msg);
+        d.setOnKeyListener((dd, code, e) -> {
+            if (e.getAction() != android.view.KeyEvent.ACTION_DOWN) return true;
+            if (code == android.view.KeyEvent.KEYCODE_BACK) {
+                dd.dismiss();
+                return true;
+            }
+            // si otra acción ya usaba esa tecla, se intercambian para no dejar nada sin asignar
+            for (int i = 0; i < Controls.ACTIONS.length; i++) {
+                if (i != idx && Controls.get(this, i) == code) Controls.set(this, i, Controls.get(this, idx));
+            }
+            Controls.set(this, idx, code);
+            dd.dismiss();
+            done.run();
+            return true;
+        });
+        d.show();
+    }
+
     /** Lista de opciones excluyentes (una fila por opción, la elegida resaltada). */
     private View choice(String label, String key, int def, String[] names) {
         LinearLayout box = new LinearLayout(this);
@@ -603,9 +653,11 @@ public final class MainActivity extends Activity {
         body.addView(choice("Calidad de imagen (rescalador)", Prefs.FILTER, 2, new String[]{
                 "Píxeles nítidos (sin filtro)", "Suave (bilineal)", "Nítido ×3 (recomendado)",
                 "Bordes suavizados (Scale3x)", "Pantalla LCD (rejilla)"}));
-        body.addView(choice("Tamaño en pantalla", Prefs.FIT, 0, new String[]{"Llenar el espacio", "Escala entera (píxeles perfectos)"}));
+        body.addView(choice("Tamaño en pantalla", Prefs.FIT, 0, new String[]{"Proporción original", "Escala entera (píxeles perfectos)", "Estirar (llenar el espacio)"}));
         body.addView(toggle("Colores de la consola", "Menos saturados, como la pantalla original de la GBA", Prefs.COLORFIX, false));
         body.addView(toggle("Vibración al tocar", null, Prefs.HAPTIC, true));
+        body.addView(toggle("Ocultar controles táctiles con mando", "Si conectas un mando, desaparecen los botones de la pantalla", Prefs.HIDEPAD, true));
+        body.addView(Ui.row(this, "Asignar botones del mando", Ui.TEXT, v -> showMapping()));
         body.addView(toggle("FPS y datos de depuración", "Muestra el estado interno en pantalla (útil si un juego se cuelga)", Prefs.FPS, false));
         body.addView(slider("Tamaño de los controles", Prefs.PAD_SCALE, 70, 130, 100, "%"));
         body.addView(slider("Opacidad de los controles", Prefs.PAD_ALPHA, 20, 100, 60, "%"));

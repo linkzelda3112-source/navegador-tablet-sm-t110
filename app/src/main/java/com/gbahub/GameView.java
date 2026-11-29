@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.hardware.input.InputManager;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
@@ -79,8 +80,12 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
     private volatile String crash, debug = "";
     private Thread thread;
 
-    private final int filterMode, fitMode;
-    private final boolean colorFix, haptic, showFps;
+    private volatile int filterMode, fitMode;
+    private volatile boolean colorFix, gamepadHide, bigValid;
+    private final boolean haptic, showFps;
+    private int lastW, lastH;
+    private final Controls.Map keymap;
+    private boolean hidePadPref, gamepadOn;
     // imágenes intermedias del rescalador (solo se reservan si el modo las necesita)
     private final int[] snap = new int[Gba.W * Gba.H];     // última imagen terminada (la escribe el hilo del emulador)
     private final int[] work = new int[Gba.W * Gba.H];     // copia que procesa el hilo de dibujo
@@ -88,8 +93,8 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
     private volatile boolean newFrame;
     private Thread drawThread;
     private final int[] corrected = new int[Gba.W * Gba.H];
-    private final int[] big;
-    private final Bitmap bigBmp;
+    private int[] big;
+    private Bitmap bigBmp;
     private final float padScale, padAlpha;
     private final int volume;
     private final boolean resumeState;
@@ -103,13 +108,10 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
         filterMode = Prefs.getInt(c, Prefs.FILTER, Scaler.SHARP);
         fitMode = Prefs.getInt(c, Prefs.FIT, 0);
         colorFix = Prefs.getBool(c, Prefs.COLORFIX, false);
-        if (Scaler.needsBig(filterMode)) {
-            big = new int[Scaler.OW * Scaler.OH];
-            bigBmp = Bitmap.createBitmap(Scaler.OW, Scaler.OH, Bitmap.Config.ARGB_8888);
-        } else {
-            big = null;
-            bigBmp = null;
-        }
+        keymap = new Controls.Map(c);
+        hidePadPref = Prefs.getBool(c, Prefs.HIDEPAD, true);
+        gamepadOn = hasGamepad();
+        gamepadHide = hidePadPref && gamepadOn;
         haptic = Prefs.getBool(c, Prefs.HAPTIC, true);
         showFps = Prefs.getBool(c, Prefs.FPS, false);
         padScale = Prefs.getInt(c, Prefs.PAD_SCALE, 100) / 100f;
@@ -342,9 +344,17 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
                         px = corrected;
                     }
                     bmp.setPixels(px, 0, Gba.W, 0, 0, Gba.W, Gba.H);
-                    if (big != null) {
-                        Scaler.scale(filterMode, px, big);
+                    int fm = filterMode;
+                    if (Scaler.needsBig(fm)) {
+                        if (big == null) {
+                            big = new int[Scaler.OW * Scaler.OH];
+                            bigBmp = Bitmap.createBitmap(Scaler.OW, Scaler.OH, Bitmap.Config.ARGB_8888);
+                        }
+                        Scaler.scale(fm, px, big);
                         bigBmp.setPixels(big, 0, Scaler.OW, 0, 0, Scaler.OW, Scaler.OH);
+                        bigValid = fm == filterMode;
+                    } else {
+                        bigValid = false;
                     }
                     hasFrame = true;
                     drawFrame();
@@ -450,8 +460,104 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
 
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {
+        lastW = w;
+        lastH = h;
         layout = makeLayout(w, h);
         redraw();
+    }
+
+    /** Aplica un cambio de ajustes de pantalla (filtro, ajuste, color) mientras se juega. */
+    void setFilter(int m) {
+        Prefs.putInt(ctx, Prefs.FILTER, m);
+        bigValid = false;
+        filterMode = m;
+        screenPaint.setFilterBitmap(m != Scaler.NEAREST);
+        newFrame = true;
+        relayout();
+    }
+
+    void setFit(int m) {
+        Prefs.putInt(ctx, Prefs.FIT, m);
+        fitMode = m;
+        relayout();
+    }
+
+    void setColorFix(boolean on) {
+        Prefs.putBool(ctx, Prefs.COLORFIX, on);
+        colorFix = on;
+        newFrame = true;
+        redraw();
+    }
+
+    int getFilter() { return filterMode; }
+
+    int getFit() { return fitMode; }
+
+    boolean getColorFix() { return colorFix; }
+
+    private void relayout() {
+        if (lastW > 0) layout = makeLayout(lastW, lastH);
+        redraw();
+    }
+
+    // ------------------------------------------------------------------ mando conectado
+
+    private boolean hasGamepad() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice d = InputDevice.getDevice(id);
+            if (d == null || d.isVirtual()) continue;
+            int src = d.getSources();
+            if ((src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                    || (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) return true;
+        }
+        return false;
+    }
+
+    private final InputManager.InputDeviceListener deviceListener = new InputManager.InputDeviceListener() {
+        @Override
+        public void onInputDeviceAdded(int id) {
+            gamepadChanged();
+        }
+
+        @Override
+        public void onInputDeviceRemoved(int id) {
+            gamepadChanged();
+        }
+
+        @Override
+        public void onInputDeviceChanged(int id) {
+            gamepadChanged();
+        }
+    };
+
+    private void gamepadChanged() {
+        boolean now = hasGamepad();
+        gamepadOn = now;
+        boolean hide = hidePadPref && now;
+        if (hide != gamepadHide) {
+            gamepadHide = hide;
+            if (hide) touchMask = 0;
+            relayout();
+        }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        InputManager im = (InputManager) ctx.getSystemService(Context.INPUT_SERVICE);
+        if (im != null) im.registerInputDeviceListener(deviceListener, null);
+        gamepadChanged();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        InputManager im = (InputManager) ctx.getSystemService(Context.INPUT_SERVICE);
+        if (im != null) im.unregisterInputDeviceListener(deviceListener);
+        super.onDetachedFromWindow();
+    }
+
+    private boolean padOff() {
+        return padHidden || gamepadHide;
     }
 
     @Override
@@ -473,14 +579,23 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
         return 0;
     }
 
-    /** Escala entera: el factor es un número exacto de veces (píxeles perfectos), centrado en el espacio disponible. */
-    private void applyFit(Layout l, boolean keepTop) {
+    /** Ajuste de la pantalla: 1 escala entera (píxeles perfectos), 2 estirar para llenar el espacio. */
+    private void applyFit(Layout l, boolean portrait) {
+        if (fitMode == 2) {
+            if (!portrait) {
+                l.screen.set(0, 0, l.w, l.h);
+            } else {
+                float bottom = gamepadHide ? l.h - Ui.dp(8) : l.screen.top + l.screen.height() * 1.2f;
+                l.screen.set(0, l.screen.top, l.w, bottom);
+            }
+            return;
+        }
         if (fitMode != 1) return;
         float k = (float) Math.floor(Math.min(l.screen.width() / Gba.W, l.screen.height() / Gba.H));
         if (k < 1f) return;
         float sw = Gba.W * k, sh = Gba.H * k;
         float cx = l.screen.centerX();
-        float top = keepTop ? l.screen.top : l.screen.centerY() - sh / 2f;
+        float top = portrait ? l.screen.top : l.screen.centerY() - sh / 2f;
         l.screen.set(cx - sw / 2f, top, cx + sw / 2f, top + sh);
     }
 
@@ -562,7 +677,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
             c.drawColor(Color.BLACK);
             Layout l = layout;
             if (l == null) return;
-            if (hasFrame) c.drawBitmap(bigBmp != null ? bigBmp : bmp, null, l.screen, screenPaint);
+            if (hasFrame) c.drawBitmap(bigValid && bigBmp != null ? bigBmp : bmp, null, l.screen, screenPaint);
             if (showFps) {
                 textPaint.setColor(0xCCFFFFFF);
                 textPaint.setTextSize(Ui.dp(11));
@@ -594,7 +709,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
                 textPaint.setTextAlign(Paint.Align.CENTER);
             }
             drawTopButtons(c, l);
-            if (!padHidden) drawPad(c, l);
+            if (!padOff()) drawPad(c, l);
         } finally {
             try {
                 h.unlockCanvasAndPost(c);
@@ -737,7 +852,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
         Layout l = layout;
         if (l == null) return true;
         int act = e.getActionMasked();
-        if (padHidden) {
+        if (padHidden && !gamepadHide) {
             padHidden = false;
             redraw();
         }
@@ -758,7 +873,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
         if (act != MotionEvent.ACTION_UP && act != MotionEvent.ACTION_CANCEL) {
             int skip = act == MotionEvent.ACTION_POINTER_UP ? e.getActionIndex() : -1;
             for (int i = 0; i < e.getPointerCount(); i++) {
-                if (i != skip) mask |= maskAt(l, e.getX(i), e.getY(i));
+                if (i != skip && !gamepadHide) mask |= maskAt(l, e.getX(i), e.getY(i));
             }
         }
         int prev = touchMask;
@@ -770,45 +885,39 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
 
     // ------------------------------------------------------------------ teclado y mando físico
 
-    private static int mapKey(int k) {
+    /** Teclas fijas de respaldo (teclado y botones extra) que valen mientras no estén asignadas a otra acción. */
+    private static int fallbackKey(int k) {
         switch (k) {
-            case KeyEvent.KEYCODE_DPAD_UP: return Gba.KEY_UP;
-            case KeyEvent.KEYCODE_DPAD_DOWN: return Gba.KEY_DOWN;
-            case KeyEvent.KEYCODE_DPAD_LEFT: return Gba.KEY_LEFT;
-            case KeyEvent.KEYCODE_DPAD_RIGHT: return Gba.KEY_RIGHT;
-            case KeyEvent.KEYCODE_BUTTON_B:
-            case KeyEvent.KEYCODE_BUTTON_Y:
             case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_BUTTON_Y:
             case KeyEvent.KEYCODE_X: return Gba.KEY_A;
-            case KeyEvent.KEYCODE_BUTTON_A:
             case KeyEvent.KEYCODE_BUTTON_X:
             case KeyEvent.KEYCODE_Z: return Gba.KEY_B;
-            case KeyEvent.KEYCODE_BUTTON_L1:
             case KeyEvent.KEYCODE_A: return Gba.KEY_L;
-            case KeyEvent.KEYCODE_BUTTON_R1:
             case KeyEvent.KEYCODE_S: return Gba.KEY_R;
-            case KeyEvent.KEYCODE_BUTTON_START:
             case KeyEvent.KEYCODE_ENTER: return Gba.KEY_START;
-            case KeyEvent.KEYCODE_BUTTON_SELECT:
             case KeyEvent.KEYCODE_DEL:
             case KeyEvent.KEYCODE_SHIFT_RIGHT: return Gba.KEY_SELECT;
+            case KeyEvent.KEYCODE_BUTTON_L2:
+            case KeyEvent.KEYCODE_TAB: return Controls.FAST;
             default: return 0;
         }
     }
 
     /** Devuelve true si la tecla del teclado/mando se usó para el juego. */
     boolean onGameKey(int keyCode, boolean down) {
-        if (keyCode == KeyEvent.KEYCODE_BUTTON_R2 || keyCode == KeyEvent.KEYCODE_BUTTON_L2 || keyCode == KeyEvent.KEYCODE_TAB) {
+        int act = keymap.action(keyCode);
+        if (act == 0) act = fallbackKey(keyCode);
+        if (act == 0) return false;
+        if (act == Controls.FAST) {
             setFast(down);
             return true;
         }
-        int bit = mapKey(keyCode);
-        if (bit == 0) return false;
         if (!padHidden) {
             padHidden = true;
             redraw();
         }
-        keyMask = down ? (keyMask | bit) : (keyMask & ~bit);
+        keyMask = down ? (keyMask | act) : (keyMask & ~act);
         return true;
     }
 

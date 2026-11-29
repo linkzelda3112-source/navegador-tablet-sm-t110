@@ -16,6 +16,12 @@ portadas, "Continuar", estados guardados y ajustes. Android 7+.
 - **Ajustes**: volumen, calidad de imagen, tamaño en pantalla, colores de la consola, vibración, FPS, tamaño y opacidad
   de los controles, orientación.
 
+## Mando y controles
+
+- Al conectar un mando (USB o Bluetooth) los controles táctiles desaparecen solos (se puede desactivar en Ajustes) y vuelven al desconectarlo.
+- Ajustes → «Asignar botones del mando»: cambia la tecla de cada botón de la GBA y del avance rápido; si repites una tecla, se intercambian.
+- Dentro del juego, menú de pausa → «Pantalla y calidad»: filtro, tamaño (proporción, escala entera o estirar) y colores, con efecto inmediato.
+
 ## Calidad de imagen y sonido
 
 - Rescalador (Ajustes): píxeles nítidos, suave, **nítido ×3** (recomendado, sin temblor de píxeles), bordes suavizados

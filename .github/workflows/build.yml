@@ -61,7 +61,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: gbahub-${{ github.run_number }}
-          name: GBA Hub 1.1.1 (build ${{ github.run_number }})
+          name: GBA Hub 1.2.0 (build ${{ github.run_number }})
           body: |
             Descarga GBAHub.apk y ábrelo en el teléfono para instalar (APK de depuración,
             generado automáticamente desde este cambio en main).

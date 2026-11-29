@@ -178,6 +178,7 @@ public final class GameActivity extends Activity implements GameView.Host {
         card.addView(Ui.row(this, "Cargar estado", Ui.TEXT, v -> pickSlot(false)));
         fastRow = Ui.row(this, "Avance rápido: desactivado", Ui.TEXT, v -> view.setFast(!view.isFast()));
         card.addView(fastRow);
+        card.addView(Ui.row(this, "Pantalla y calidad", Ui.TEXT, v -> showDisplay()));
         card.addView(Ui.row(this, "Reiniciar juego", Ui.TEXT, v -> {
             view.resetGame();
             hideMenu();
@@ -210,6 +211,73 @@ public final class GameActivity extends Activity implements GameView.Host {
         menuOpen = false;
         menu.setVisibility(View.GONE);
         view.resumeEmu();
+    }
+
+    private static final String[] FILTERS = {"Píxeles nítidos (sin filtro)", "Suave (bilineal)", "Nítido ×3",
+            "Bordes suavizados (Scale3x)", "Pantalla LCD (rejilla)"};
+    private static final String[] FITS = {"Proporción original", "Escala entera (píxeles perfectos)", "Estirar (llenar el espacio)"};
+
+    /** Cambia calidad de imagen, ajuste y colores sin salir del juego; el cambio se ve de inmediato y queda guardado. */
+    private void showDisplay() {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.addView(section("Calidad de imagen"));
+        final TextView[] fr = new TextView[FILTERS.length];
+        for (int i = 0; i < FILTERS.length; i++) {
+            final int idx = i;
+            fr[i] = chip(FILTERS[i], view.getFilter() == i);
+            fr[i].setOnClickListener(v -> {
+                view.setFilter(idx);
+                for (int k = 0; k < fr.length; k++) fr[k].setBackground(Ui.round(k == idx ? Ui.ACCENT : Ui.SURFACE2, 12));
+            });
+            body.addView(fr[i], chipLp());
+        }
+        body.addView(section("Tamaño de la pantalla"));
+        final TextView[] tr = new TextView[FITS.length];
+        for (int i = 0; i < FITS.length; i++) {
+            final int idx = i;
+            tr[i] = chip(FITS[i], view.getFit() == i);
+            tr[i].setOnClickListener(v -> {
+                view.setFit(idx);
+                for (int k = 0; k < tr.length; k++) tr[k].setBackground(Ui.round(k == idx ? Ui.ACCENT : Ui.SURFACE2, 12));
+            });
+            body.addView(tr[i], chipLp());
+        }
+        body.addView(section("Colores"));
+        final TextView col = chip(colorLabel(view.getColorFix()), view.getColorFix());
+        col.setOnClickListener(v -> {
+            boolean on = !view.getColorFix();
+            view.setColorFix(on);
+            col.setText(colorLabel(on));
+            col.setBackground(Ui.round(on ? Ui.ACCENT : Ui.SURFACE2, 12));
+        });
+        body.addView(col, chipLp());
+        Dialog d = Ui.sheet(this, "Pantalla y calidad", body);
+        d.show();
+    }
+
+    private static String colorLabel(boolean on) {
+        return on ? "Colores de la consola: activados" : "Colores de la consola: desactivados";
+    }
+
+    private TextView section(String text) {
+        TextView t = Ui.text(this, text.toUpperCase(), 11, Ui.ACCENT, true);
+        t.setLetterSpacing(0.12f);
+        t.setPadding(Ui.dp(4), Ui.dp(14), 0, Ui.dp(2));
+        return t;
+    }
+
+    private TextView chip(String label, boolean on) {
+        TextView t = Ui.text(this, label, 13, Color.WHITE, true);
+        t.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(12), Ui.dp(10));
+        t.setBackground(Ui.round(on ? Ui.ACCENT : Ui.SURFACE2, 12));
+        return t;
+    }
+
+    private LinearLayout.LayoutParams chipLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(6);
+        return lp;
     }
 
     private void pickSlot(boolean save) {
