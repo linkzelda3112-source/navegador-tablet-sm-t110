@@ -4,17 +4,25 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 
-/** Sonido: 4 canales PSG (2 cuadrados, onda, ruido) y 2 canales de sonido directo (FIFO A/B). Salida 32768 Hz estéreo. */
+/**
+ * Sonido: 4 canales PSG (2 cuadrados, onda, ruido) y 2 canales de sonido directo (FIFO A/B).
+ * Salida estéreo a 48 kHz (la frecuencia nativa de casi todos los teléfonos, así que Android no remuestrea).
+ * Calidad: el PSG se sobremuestrea 8× y se promedia (evita el aliasing de las ondas cuadradas), el sonido directo
+ * se interpola linealmente entre muestras (en vez de repetirlas, que suena "metálico") y se quita la componente continua.
+ */
 final class Apu {
-    static final int RATE = 32768;
-    private static final int CYC = 512; // ciclos de CPU por muestra (16777216 / 32768)
+    static final int RATE = 48000;
+    private static final double CPS = 16777216.0 / RATE; // ciclos de CPU por muestra de salida
+    private static final int OS = 8;                      // sub-muestras del PSG por muestra de salida
+    private static final double SUB = CPS / OS;
 
     final Bus bus;
-    long nextSample;
+    double nextSample;
     final short[] out = new short[8192 * 2];
     int outLen;
 
-    private int seqCounter, seqStep;
+    private double seqAcc;
+    private int seqStep;
     private int cntL, cntH, cntX;
 
     private static final int[][] DUTY = {
@@ -23,20 +31,23 @@ final class Apu {
 
     private static final class Square {
         boolean enabled, dac, lenEn, sweepOn;
-        int duty, vol, initVol, envDir, envStep, envTimer, len, freq, pos, acc;
+        int duty, vol, initVol, envDir, envStep, envTimer, len, freq, pos;
         int shadow, sweepTimer, sweepShift, sweepDir, sweepTime;
+        double acc;
 
         void save(DataOutputStream o) throws IOException {
             o.writeBoolean(enabled); o.writeBoolean(dac); o.writeBoolean(lenEn); o.writeBoolean(sweepOn);
-            int[] v = {duty, vol, initVol, envDir, envStep, envTimer, len, freq, pos, acc, shadow, sweepTimer, sweepShift, sweepDir, sweepTime};
+            int[] v = {duty, vol, initVol, envDir, envStep, envTimer, len, freq, pos, shadow, sweepTimer, sweepShift, sweepDir, sweepTime};
             for (int x : v) o.writeInt(x);
+            o.writeDouble(acc);
         }
 
         void load(DataInputStream in) throws IOException {
             enabled = in.readBoolean(); dac = in.readBoolean(); lenEn = in.readBoolean(); sweepOn = in.readBoolean();
             duty = in.readInt(); vol = in.readInt(); initVol = in.readInt(); envDir = in.readInt(); envStep = in.readInt();
-            envTimer = in.readInt(); len = in.readInt(); freq = in.readInt(); pos = in.readInt(); acc = in.readInt();
+            envTimer = in.readInt(); len = in.readInt(); freq = in.readInt(); pos = in.readInt();
             shadow = in.readInt(); sweepTimer = in.readInt(); sweepShift = in.readInt(); sweepDir = in.readInt(); sweepTime = in.readInt();
+            acc = in.readDouble();
         }
     }
 
@@ -44,17 +55,23 @@ final class Apu {
 
     // canal 3 (onda)
     private boolean waveEnabled, waveDac, waveLenEn, wave64, waveForce75;
-    private int waveBank, waveVolCode, waveLen, waveFreq, wavePos, waveAcc;
+    private int waveBank, waveVolCode, waveLen, waveFreq, wavePos;
+    private double waveAcc;
     private final int[][] waveRam = new int[2][16];
 
     // canal 4 (ruido)
     private boolean noiseEnabled, noiseLenEn, noiseWidth7;
-    private int noiseVol, noiseInit, noiseEnvDir, noiseEnvStep, noiseEnvTimer, noiseLen, noiseR, noiseS, noiseAcc, lfsr = 0x7FFF;
+    private int noiseVol, noiseInit, noiseEnvDir, noiseEnvStep, noiseEnvTimer, noiseLen, noiseR, noiseS, lfsr = 0x7FFF;
+    private double noiseAcc;
 
-    // FIFOs de sonido directo
+    // sonido directo: FIFOs y muestra actual/anterior (para interpolar)
     private final byte[][] fifo = new byte[2][32];
     private final int[] fHead = new int[2], fCount = new int[2];
-    private final byte[] fOut = new byte[2];
+    private final float[] fPrev = new float[2], fCur = new float[2];
+    private final double[] fTPrev = new double[2], fTCur = new double[2];
+
+    // filtro de continua
+    private float dcInL, dcInR, dcOutL, dcOutR;
 
     Apu(Bus bus) {
         this.bus = bus;
@@ -63,12 +80,17 @@ final class Apu {
     void reset() {
         nextSample = bus.cycles;
         outLen = 0;
-        seqCounter = seqStep = 0;
+        seqAcc = 0;
+        seqStep = 0;
         cntL = cntH = cntX = 0;
         sq1.enabled = sq2.enabled = false;
         waveEnabled = noiseEnabled = false;
-        fHead[0] = fHead[1] = fCount[0] = fCount[1] = 0;
-        fOut[0] = fOut[1] = 0;
+        for (int w = 0; w < 2; w++) {
+            fHead[w] = fCount[w] = 0;
+            fPrev[w] = fCur[w] = 0;
+            fTPrev[w] = fTCur[w] = bus.cycles;
+        }
+        dcInL = dcInR = dcOutL = dcOutR = 0;
     }
 
     // ------------------------------------------------------------------ registros
@@ -133,8 +155,8 @@ final class Apu {
             case 0x80: cntL = v; break;
             case 0x82:
                 cntH = v;
-                if ((v & 0x800) != 0) { fCount[0] = 0; fHead[0] = 0; fOut[0] = 0; }
-                if ((v & 0x8000) != 0) { fCount[1] = 0; fHead[1] = 0; fOut[1] = 0; }
+                if ((v & 0x800) != 0) { fCount[0] = 0; fHead[0] = 0; fPrev[0] = fCur[0] = 0; }
+                if ((v & 0x8000) != 0) { fCount[1] = 0; fHead[1] = 0; fPrev[1] = fCur[1] = 0; }
                 break;
             case 0x84:
                 cntX = v & 0x80;
@@ -212,29 +234,49 @@ final class Apu {
         }
     }
 
+    int fifoCount(int w) {
+        return fCount[w];
+    }
+
     /** Un temporizador desbordó n veces. Devuelve una máscara con los FIFO que necesitan datos (bit0=A, bit1=B). */
     int timerOverflow(int t, int n) {
         int req = 0;
+        double now = bus.cycles;
         for (int w = 0; w < 2; w++) {
             if (((cntH >> (10 + 4 * w)) & 1) != t) continue;
             for (int k = 0; k < n; k++) {
+                float v = fCur[w];
                 if (fCount[w] > 0) {
-                    fOut[w] = fifo[w][fHead[w]];
+                    v = fifo[w][fHead[w]];
                     fHead[w] = (fHead[w] + 1) & 31;
                     fCount[w]--;
                 }
+                fPrev[w] = fCur[w];
+                fTPrev[w] = fTCur[w];
+                fCur[w] = v;
+                fTCur[w] = now;
             }
             if (fCount[w] <= 16) req |= 1 << w;
         }
         return req;
     }
 
+    /** Valor del canal directo en el instante t: interpolación lineal entre la muestra anterior y la actual. */
+    private float directAt(int w, double t) {
+        double span = fTCur[w] - fTPrev[w];
+        if (span < 1.0) return fCur[w];
+        double ph = (t - fTCur[w]) / span;
+        if (ph <= 0) return fPrev[w];
+        if (ph >= 1) return fCur[w];
+        return (float) (fPrev[w] + (fCur[w] - fPrev[w]) * ph);
+    }
+
     // ------------------------------------------------------------------ generación
 
     void sync(long now) {
         while (nextSample <= now) {
-            genSample();
-            nextSample += CYC;
+            genOut(nextSample);
+            nextSample += CPS;
         }
     }
 
@@ -281,114 +323,157 @@ final class Apu {
 
     private float square(Square s) {
         if (!s.enabled) return 0f;
-        int period = 16 * (2048 - s.freq);
-        s.acc += CYC;
-        int steps = s.acc / period;
-        s.acc -= steps * period;
-        s.pos = (s.pos + steps) & 7;
+        double period = 16.0 * (2048 - s.freq);
+        s.acc += SUB;
+        if (s.acc >= period) {
+            int steps = (int) (s.acc / period);
+            s.acc -= steps * period;
+            s.pos = (s.pos + steps) & 7;
+        }
         float a = s.vol / 15f;
         return DUTY[s.duty][s.pos] != 0 ? a : -a;
     }
 
-    private void genSample() {
-        if (++seqCounter >= 64) {
-            seqCounter = 0;
-            seqStep = (seqStep + 1) & 7;
-            if ((seqStep & 1) == 0) clockLength();
-            if (seqStep == 2 || seqStep == 6) clockSweep();
-            if (seqStep == 7) clockEnvelope();
+    private float wave() {
+        if (!waveEnabled) return 0f;
+        double period = 8.0 * (2048 - waveFreq);
+        waveAcc += SUB;
+        if (waveAcc >= period) {
+            int steps = (int) (waveAcc / period);
+            waveAcc -= steps * period;
+            wavePos = (wavePos + steps) % (wave64 ? 64 : 32);
+        }
+        int bank = wave64 ? (wavePos >> 5) : waveBank;
+        int idx = wavePos & 31;
+        int by = waveRam[bank][idx >> 1];
+        int nib = (idx & 1) == 0 ? by >> 4 : by & 15;
+        float vol = waveForce75 ? 0.75f : (waveVolCode == 0 ? 0f : waveVolCode == 1 ? 1f : waveVolCode == 2 ? 0.5f : 0.25f);
+        return (nib / 7.5f - 1f) * vol;
+    }
+
+    private float noise() {
+        if (!noiseEnabled) return 0f;
+        int base = noiseR == 0 ? 16 : 32 * noiseR;
+        double period = (double) (base << (noiseS + 1));
+        noiseAcc += SUB;
+        if (noiseAcc >= period) {
+            int steps = (int) (noiseAcc / period);
+            noiseAcc -= steps * period;
+            for (int i = 0; i < steps && i < 64; i++) {
+                int x = (lfsr & 1) ^ ((lfsr >> 1) & 1);
+                lfsr = (lfsr >> 1) | (x << 14);
+                if (noiseWidth7) lfsr = (lfsr & ~0x40) | (x << 6);
+            }
+        }
+        float a = noiseVol / 15f;
+        return (lfsr & 1) == 0 ? a : -a;
+    }
+
+    private void genOut(double t) {
+        float pl = 0f, pr = 0f;
+        final boolean on = cntX != 0;
+        final float scale = PSG_VOL[cntH & 3] * 0.25f;
+        final float gl = (((cntL >> 4) & 7) + 1) / 8f * scale;
+        final float gr = ((cntL & 7) + 1) / 8f * scale;
+        for (int i = 0; i < OS; i++) {
+            seqAcc += SUB;
+            if (seqAcc >= 32768.0) {
+                seqAcc -= 32768.0;
+                seqStep = (seqStep + 1) & 7;
+                if ((seqStep & 1) == 0) clockLength();
+                if (seqStep == 2 || seqStep == 6) clockSweep();
+                if (seqStep == 7) clockEnvelope();
+            }
+            if (!on) continue;
+            float c1 = square(sq1), c2 = square(sq2), c3 = wave(), c4 = noise();
+            float sl = 0f, sr = 0f;
+            if ((cntL & 0x1000) != 0) sl += c1;
+            if ((cntL & 0x2000) != 0) sl += c2;
+            if ((cntL & 0x4000) != 0) sl += c3;
+            if ((cntL & 0x8000) != 0) sl += c4;
+            if ((cntL & 0x0100) != 0) sr += c1;
+            if ((cntL & 0x0200) != 0) sr += c2;
+            if ((cntL & 0x0400) != 0) sr += c3;
+            if ((cntL & 0x0800) != 0) sr += c4;
+            pl += sl * gl;
+            pr += sr * gr;
         }
         float l = 0f, r = 0f;
-        if (cntX != 0) {
-            float c1 = square(sq1), c2 = square(sq2), c3 = 0f, c4 = 0f;
-            if (waveEnabled) {
-                int period = 8 * (2048 - waveFreq);
-                waveAcc += CYC;
-                int steps = waveAcc / period;
-                waveAcc -= steps * period;
-                wavePos = (wavePos + steps) % (wave64 ? 64 : 32);
-                int bank = wave64 ? (wavePos >> 5) : waveBank;
-                int idx = wavePos & 31;
-                int by = waveRam[bank][idx >> 1];
-                int nib = (idx & 1) == 0 ? by >> 4 : by & 15;
-                float vol = waveForce75 ? 0.75f : (waveVolCode == 0 ? 0f : waveVolCode == 1 ? 1f : waveVolCode == 2 ? 0.5f : 0.25f);
-                c3 = (nib / 7.5f - 1f) * vol;
-            }
-            if (noiseEnabled) {
-                int base = noiseR == 0 ? 16 : 32 * noiseR;
-                int period = base << (noiseS + 1);
-                noiseAcc += CYC;
-                int steps = noiseAcc / period;
-                noiseAcc -= steps * period;
-                for (int i = 0; i < steps && i < 64; i++) {
-                    int x = (lfsr & 1) ^ ((lfsr >> 1) & 1);
-                    lfsr = (lfsr >> 1) | (x << 14);
-                    if (noiseWidth7) lfsr = (lfsr & ~0x40) | (x << 6);
-                }
-                float a = noiseVol / 15f;
-                c4 = (lfsr & 1) == 0 ? a : -a;
-            }
-            float[] c = {c1, c2, c3, c4};
-            float pl = 0f, pr = 0f;
-            for (int i = 0; i < 4; i++) {
-                if (((cntL >> (8 + i)) & 1) != 0) pr += c[i];
-                if (((cntL >> (12 + i)) & 1) != 0) pl += c[i];
-            }
-            float scale = PSG_VOL[cntH & 3] * 0.25f;
-            pl *= ((cntL >> 4) & 7) + 1;
-            pr *= (cntL & 7) + 1;
-            pl = pl / 8f * scale;
-            pr = pr / 8f * scale;
-            float a = fOut[0] / 128f * ((cntH & 4) != 0 ? 1f : 0.5f);
-            float b = fOut[1] / 128f * ((cntH & 8) != 0 ? 1f : 0.5f);
-            l = (pl * 0.5f + ((cntH & 0x200) != 0 ? a : 0f) + ((cntH & 0x2000) != 0 ? b : 0f)) * 0.5f;
-            r = (pr * 0.5f + ((cntH & 0x100) != 0 ? a : 0f) + ((cntH & 0x1000) != 0 ? b : 0f)) * 0.5f;
+        if (on) {
+            l = pl / OS * 0.25f;
+            r = pr / OS * 0.25f;
+            float a = directAt(0, t) / 128f * ((cntH & 4) != 0 ? 1f : 0.5f) * 0.5f;
+            float b = directAt(1, t) / 128f * ((cntH & 8) != 0 ? 1f : 0.5f) * 0.5f;
+            if ((cntH & 0x0200) != 0) l += a;
+            if ((cntH & 0x2000) != 0) l += b;
+            if ((cntH & 0x0100) != 0) r += a;
+            if ((cntH & 0x1000) != 0) r += b;
         }
+        // filtro de continua (paso alto a ~8 Hz)
+        float yl = l - dcInL + 0.999f * dcOutL;
+        float yr = r - dcInR + 0.999f * dcOutR;
+        dcInL = l;
+        dcInR = r;
+        dcOutL = yl;
+        dcOutR = yr;
         if (outLen + 2 <= out.length) {
-            out[outLen++] = (short) (Math.max(-1f, Math.min(1f, l)) * 30000f);
-            out[outLen++] = (short) (Math.max(-1f, Math.min(1f, r)) * 30000f);
+            out[outLen++] = (short) (Math.max(-1f, Math.min(1f, yl)) * 30000f);
+            out[outLen++] = (short) (Math.max(-1f, Math.min(1f, yr)) * 30000f);
         }
     }
 
     // ------------------------------------------------------------------ estados
 
     void saveState(DataOutputStream o) throws IOException {
-        o.writeLong(nextSample);
-        o.writeInt(seqCounter); o.writeInt(seqStep); o.writeInt(cntL); o.writeInt(cntH); o.writeInt(cntX);
+        o.writeDouble(nextSample);
+        o.writeDouble(seqAcc);
+        o.writeInt(seqStep); o.writeInt(cntL); o.writeInt(cntH); o.writeInt(cntX);
         sq1.save(o);
         sq2.save(o);
         o.writeBoolean(waveEnabled); o.writeBoolean(waveDac); o.writeBoolean(waveLenEn); o.writeBoolean(wave64); o.writeBoolean(waveForce75);
-        o.writeInt(waveBank); o.writeInt(waveVolCode); o.writeInt(waveLen); o.writeInt(waveFreq); o.writeInt(wavePos); o.writeInt(waveAcc);
+        o.writeInt(waveBank); o.writeInt(waveVolCode); o.writeInt(waveLen); o.writeInt(waveFreq); o.writeInt(wavePos);
+        o.writeDouble(waveAcc);
         for (int b = 0; b < 2; b++) for (int i = 0; i < 16; i++) o.writeInt(waveRam[b][i]);
         o.writeBoolean(noiseEnabled); o.writeBoolean(noiseLenEn); o.writeBoolean(noiseWidth7);
-        int[] n = {noiseVol, noiseInit, noiseEnvDir, noiseEnvStep, noiseEnvTimer, noiseLen, noiseR, noiseS, noiseAcc, lfsr};
+        int[] n = {noiseVol, noiseInit, noiseEnvDir, noiseEnvStep, noiseEnvTimer, noiseLen, noiseR, noiseS, lfsr};
         for (int x : n) o.writeInt(x);
+        o.writeDouble(noiseAcc);
         for (int w = 0; w < 2; w++) {
             o.write(fifo[w]);
             o.writeInt(fHead[w]);
             o.writeInt(fCount[w]);
-            o.writeByte(fOut[w]);
+            o.writeFloat(fPrev[w]);
+            o.writeFloat(fCur[w]);
+            o.writeDouble(fTPrev[w]);
+            o.writeDouble(fTCur[w]);
         }
     }
 
     void loadState(DataInputStream in) throws IOException {
-        nextSample = in.readLong();
-        seqCounter = in.readInt(); seqStep = in.readInt(); cntL = in.readInt(); cntH = in.readInt(); cntX = in.readInt();
+        nextSample = in.readDouble();
+        seqAcc = in.readDouble();
+        seqStep = in.readInt(); cntL = in.readInt(); cntH = in.readInt(); cntX = in.readInt();
         sq1.load(in);
         sq2.load(in);
         waveEnabled = in.readBoolean(); waveDac = in.readBoolean(); waveLenEn = in.readBoolean(); wave64 = in.readBoolean(); waveForce75 = in.readBoolean();
-        waveBank = in.readInt(); waveVolCode = in.readInt(); waveLen = in.readInt(); waveFreq = in.readInt(); wavePos = in.readInt(); waveAcc = in.readInt();
+        waveBank = in.readInt(); waveVolCode = in.readInt(); waveLen = in.readInt(); waveFreq = in.readInt(); wavePos = in.readInt();
+        waveAcc = in.readDouble();
         for (int b = 0; b < 2; b++) for (int i = 0; i < 16; i++) waveRam[b][i] = in.readInt();
         noiseEnabled = in.readBoolean(); noiseLenEn = in.readBoolean(); noiseWidth7 = in.readBoolean();
         noiseVol = in.readInt(); noiseInit = in.readInt(); noiseEnvDir = in.readInt(); noiseEnvStep = in.readInt();
         noiseEnvTimer = in.readInt(); noiseLen = in.readInt(); noiseR = in.readInt(); noiseS = in.readInt();
-        noiseAcc = in.readInt(); lfsr = in.readInt();
+        lfsr = in.readInt();
+        noiseAcc = in.readDouble();
         for (int w = 0; w < 2; w++) {
             in.readFully(fifo[w]);
             fHead[w] = in.readInt();
             fCount[w] = in.readInt();
-            fOut[w] = in.readByte();
+            fPrev[w] = in.readFloat();
+            fCur[w] = in.readFloat();
+            fTPrev[w] = in.readDouble();
+            fTCur[w] = in.readDouble();
         }
         outLen = 0;
+        dcInL = dcInR = dcOutL = dcOutR = 0;
     }
 }

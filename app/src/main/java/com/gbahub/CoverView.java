@@ -15,7 +15,8 @@ import java.io.File;
 
 /** Portada de un juego: la última captura de pantalla, o un degradado con las iniciales si aún no se ha jugado. */
 final class CoverView extends View {
-    private Bitmap bmp;
+    private Bitmap bmp;      // captura de pantalla
+    private Bitmap cover;    // carátula (de internet o de la galería)
     private final String initials;
     private final int c1, c2;
     private final float radius;
@@ -24,6 +25,7 @@ final class CoverView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
+    private final RectF dst = new RectF();
 
     CoverView(Context c, Library.Game g, float radiusDp, boolean showPlay) {
         super(c);
@@ -31,6 +33,14 @@ final class CoverView extends View {
         this.showPlay = showPlay;
         File t = Library.thumbFile(c, g.id);
         if (t.exists()) bmp = BitmapFactory.decodeFile(t.getPath());
+        File cf = Library.coverFile(c, g.id);
+        if (cf.exists()) {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inSampleSize = 2;
+            cover = BitmapFactory.decodeFile(cf.getPath(), o);
+        }
+        // la tarjeta grande de "Continuar" prefiere la captura; la cuadrícula prefiere la carátula
+        if (showPlay && bmp != null) cover = null;
         int h = Math.abs(g.id.hashCode());
         float hue = h % 360;
         c1 = android.graphics.Color.HSVToColor(new float[]{hue, 0.55f, 0.55f});
@@ -68,7 +78,16 @@ final class CoverView extends View {
     protected void onDraw(Canvas c) {
         c.save();
         c.clipPath(clip);
-        if (bmp != null) {
+        if (cover != null) {
+            paint.setShader(new LinearGradient(0, 0, rect.width(), rect.height(), c1, c2, Shader.TileMode.CLAMP));
+            c.drawRect(rect, paint);
+            paint.setShader(null);
+            // la carátula se ve entera, centrada, sin deformarse
+            float k = Math.min(rect.width() / cover.getWidth(), rect.height() / cover.getHeight());
+            float w = cover.getWidth() * k, h = cover.getHeight() * k;
+            dst.set(rect.centerX() - w / 2f, rect.centerY() - h / 2f, rect.centerX() + w / 2f, rect.centerY() + h / 2f);
+            c.drawBitmap(cover, null, dst, paint);
+        } else if (bmp != null) {
             c.drawBitmap(bmp, null, rect, paint);
         } else {
             paint.setShader(new LinearGradient(0, 0, rect.width(), rect.height(), c1, c2, Shader.TileMode.CLAMP));

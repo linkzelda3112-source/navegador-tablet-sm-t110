@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Sin permisos: las ROM se eligen con el selector de archivos del sistema y se copian a la carpeta privada de la app. -->
+    <!-- Las ROM se eligen con el selector de archivos del sistema y se copian a la carpeta privada de la app.
+         Internet solo se usa para descargar carátulas (nunca se envía ningún dato tuyo). -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="true"

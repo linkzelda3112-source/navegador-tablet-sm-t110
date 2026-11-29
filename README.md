@@ -6,12 +6,22 @@ portadas, "Continuar", estados guardados y ajustes. Android 7+.
 ## El hub
 
 - **Agregar ROMs**: elige archivos `.gba` / `.agb` (o `.zip` con una ROM dentro), varios a la vez, o una carpeta entera.
-  Se copian a la carpeta privada de la app, así que **no pide ningún permiso**.
+  Se copian a la carpeta privada de la app. El único permiso es Internet, y solo se usa para bajar carátulas.
 - **Continuar**: el último juego aparece arriba con su última captura de pantalla; "Reanudar" vuelve justo donde lo dejaste
   (la app guarda un estado automático al salir o al cambiar de app).
-- Mantén pulsado un juego para: importar/exportar su guardado `.sav` (compatible con otros emuladores y con cartuchos
+- **Carátulas**: el botón «Buscar carátulas en internet» pone la de cada juego automáticamente (catálogo libretro-thumbnails).
+  Mantén pulsado un juego para elegirla a mano (búsqueda con vista previa), usar una imagen de tu galería o quitarla.
+- Mantén pulsado un juego también para: importar/exportar su guardado `.sav` (compatible con otros emuladores y con cartuchos
   volcados), borrar guardado o quitarlo de la biblioteca.
-- **Ajustes**: volumen, imagen suavizada/nítida, vibración, FPS, tamaño y opacidad de los controles, orientación.
+- **Ajustes**: volumen, calidad de imagen, tamaño en pantalla, colores de la consola, vibración, FPS, tamaño y opacidad
+  de los controles, orientación.
+
+## Calidad de imagen y sonido
+
+- Rescalador (Ajustes): píxeles nítidos, suave, **nítido ×3** (recomendado, sin temblor de píxeles), bordes suavizados
+  (Scale3x) y pantalla LCD con rejilla. «Escala entera» da píxeles perfectos; «Colores de la consola» apaga la saturación
+  como la pantalla original.
+- Sonido a 48 kHz con sobremuestreo ×8 y interpolación del sonido directo, que baja el aliasing unos 22 dB y suena más limpio.
 
 ## Dentro del juego
 
@@ -28,7 +38,8 @@ portadas, "Continuar", estados guardados y ajustes. Android 7+.
 | `Cpu.java` | ARM7TDMI completo: juego de instrucciones ARM y Thumb, modos con registros de banco, IRQ |
 | `Bus.java` | Mapa de memoria, registros de E/S, 4 canales DMA, 4 temporizadores, interrupciones |
 | `Ppu.java` | Video por líneas: modos 0–5, fondos de texto y afines, sprites (también afines), ventanas, mezcla alfa/brillo |
-| `Apu.java` | Sonido: 4 canales PSG + 2 canales de sonido directo (FIFO A/B con DMA), 32 768 Hz estéreo |
+| `Apu.java` | Sonido: 4 canales PSG + 2 canales de sonido directo (FIFO A/B con DMA), 48 kHz estéreo con sobremuestreo |
+| `Scaler.java` | Rescaladores de imagen (×3 nítido, Scale3x, LCD) y corrección de color |
 | `SaveChip.java` | SRAM / Flash / EEPROM |
 | `Bios.java` | **BIOS emulado por software**: no necesitas ningún archivo de BIOS de Nintendo |
 | `Gba.java` | Une todo y expone una API pequeña: `loadRom`, `setKeys`, `runFrame`, `frame`, `pullAudio`, estados |

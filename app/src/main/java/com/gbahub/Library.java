@@ -55,6 +55,10 @@ final class Library {
         return new File(dir(c, "thumbs"), id + ".png");
     }
 
+    static File coverFile(Context c, String id) {
+        return new File(dir(c, "covers"), id + ".jpg");
+    }
+
     private static SharedPreferences meta(Context c) {
         return c.getSharedPreferences("library", Context.MODE_PRIVATE);
     }
@@ -135,6 +139,8 @@ final class Library {
         g.rom.delete();
         //noinspection ResultOfMethodCallIgnored
         thumbFile(c, g.id).delete();
+        //noinspection ResultOfMethodCallIgnored
+        coverFile(c, g.id).delete();
         meta(c).edit().remove("last:" + g.id).remove("time:" + g.id).apply();
     }
 

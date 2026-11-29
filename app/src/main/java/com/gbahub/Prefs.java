@@ -8,7 +8,9 @@ final class Prefs {
     private Prefs() {}
 
     static final String VOLUME = "volume";       // 0..100
-    static final String SMOOTH = "smooth";       // filtro suave
+    static final String FILTER = "filter";       // 0 nítido, 1 suave, 2 píxel nítido, 3 bordes suavizados, 4 pantalla LCD
+    static final String FIT = "fit";             // 0 proporción original, 1 escala entera
+    static final String COLORFIX = "colorfix";   // colores como la pantalla de la GBA
     static final String HAPTIC = "haptic";       // vibración al tocar
     static final String PAD_SCALE = "padScale";  // 70..130 (%)
     static final String PAD_ALPHA = "padAlpha";  // 20..100 (%)

@@ -14,7 +14,7 @@ public final class Gba {
     public static final int AUDIO_RATE = Apu.RATE;
 
     private static final int LINE = 1232, HDRAW = 960, LINES = 228;
-    private static final int STATE_MAGIC = 0x47424132; // "GBA2"
+    private static final int STATE_MAGIC = 0x47424133; // "GBA3"
 
     private final Bus bus = new Bus();
     private final Cpu cpu;

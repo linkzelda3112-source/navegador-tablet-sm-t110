@@ -22,6 +22,7 @@ import android.view.SurfaceView;
 import android.view.WindowInsets;
 
 import com.gbahub.core.Gba;
+import com.gbahub.core.Scaler;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -78,7 +79,13 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
     private volatile String crash, debug = "";
     private Thread thread;
 
-    private final boolean smooth, haptic, showFps;
+    private final int filterMode, fitMode;
+    private final boolean colorFix, haptic, showFps;
+    // imágenes intermedias del rescalador (solo se reservan si el modo las necesita)
+    private final int[] snap = new int[Gba.W * Gba.H];
+    private final int[] corrected = new int[Gba.W * Gba.H];
+    private final int[] big;
+    private final Bitmap bigBmp;
     private final float padScale, padAlpha;
     private final int volume;
     private final boolean resumeState;
@@ -89,13 +96,22 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
         this.game = game;
         this.host = host;
         this.resumeState = resumeState;
-        smooth = Prefs.getBool(c, Prefs.SMOOTH, true);
+        filterMode = Prefs.getInt(c, Prefs.FILTER, Scaler.SHARP);
+        fitMode = Prefs.getInt(c, Prefs.FIT, 0);
+        colorFix = Prefs.getBool(c, Prefs.COLORFIX, false);
+        if (Scaler.needsBig(filterMode)) {
+            big = new int[Scaler.OW * Scaler.OH];
+            bigBmp = Bitmap.createBitmap(Scaler.OW, Scaler.OH, Bitmap.Config.ARGB_8888);
+        } else {
+            big = null;
+            bigBmp = null;
+        }
         haptic = Prefs.getBool(c, Prefs.HAPTIC, true);
         showFps = Prefs.getBool(c, Prefs.FPS, false);
         padScale = Prefs.getInt(c, Prefs.PAD_SCALE, 100) / 100f;
         padAlpha = Prefs.getInt(c, Prefs.PAD_ALPHA, 60) / 100f;
         volume = Prefs.getInt(c, Prefs.VOLUME, 80);
-        screenPaint.setFilterBitmap(smooth);
+        screenPaint.setFilterBitmap(filterMode != Scaler.NEAREST);
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setFakeBoldText(true);
         line.setStyle(Paint.Style.STROKE);
@@ -260,9 +276,19 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
                 }
                 frameNo++;
                 if (!isFast || (frameNo & 3) == 0) {
+                    synchronized (gbaLock) {
+                        System.arraycopy(gba.frame(), 0, snap, 0, snap.length);
+                    }
                     synchronized (drawLock) {
-                        synchronized (gbaLock) {
-                            bmp.setPixels(gba.frame(), 0, Gba.W, 0, 0, Gba.W, Gba.H);
+                        int[] px = snap;
+                        if (colorFix) {
+                            Scaler.colorCorrect(snap, corrected);
+                            px = corrected;
+                        }
+                        bmp.setPixels(px, 0, Gba.W, 0, 0, Gba.W, Gba.H);
+                        if (big != null) {
+                            Scaler.scale(filterMode, px, big);
+                            bigBmp.setPixels(big, 0, Scaler.OW, 0, 0, Scaler.OW, Scaler.OH);
                         }
                         hasFrame = true;
                         drawFrame();
@@ -420,6 +446,17 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
         return 0;
     }
 
+    /** Escala entera: el factor es un número exacto de veces (píxeles perfectos), centrado en el espacio disponible. */
+    private void applyFit(Layout l, boolean keepTop) {
+        if (fitMode != 1) return;
+        float k = (float) Math.floor(Math.min(l.screen.width() / Gba.W, l.screen.height() / Gba.H));
+        if (k < 1f) return;
+        float sw = Gba.W * k, sh = Gba.H * k;
+        float cx = l.screen.centerX();
+        float top = keepTop ? l.screen.top : l.screen.centerY() - sh / 2f;
+        l.screen.set(cx - sw / 2f, top, cx + sw / 2f, top + sh);
+    }
+
     private Layout makeLayout(int w, int h) {
         Layout l = new Layout();
         l.w = w;
@@ -434,6 +471,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
                 sh = w / 1.5f;
             }
             l.screen.set((w - sw) / 2f, (h - sh) / 2f, (w + sw) / 2f, (h + sh) / 2f);
+            applyFit(l, false);
             float r = h * 0.155f * s;
             l.dr = r;
             l.dx = m + Ui.dp(6) + r;
@@ -457,6 +495,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
             float y0 = topInset() + Ui.dp(44);
             float sh = w / 1.5f;
             l.screen.set(0, y0, w, y0 + sh);
+            applyFit(l, true);
             float py0 = y0 + sh;
             float ph = h - py0;
             float r = Math.min(w * 0.17f, ph * 0.20f) * s;
@@ -496,7 +535,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
             c.drawColor(Color.BLACK);
             Layout l = layout;
             if (l == null) return;
-            if (hasFrame) c.drawBitmap(bmp, null, l.screen, screenPaint);
+            if (hasFrame) c.drawBitmap(bigBmp != null ? bigBmp : bmp, null, l.screen, screenPaint);
             if (showFps) {
                 textPaint.setColor(0xCCFFFFFF);
                 textPaint.setTextSize(Ui.dp(11));

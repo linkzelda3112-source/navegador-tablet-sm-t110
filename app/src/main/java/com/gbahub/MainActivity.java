@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ClipData;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -12,7 +13,10 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.text.InputType;
+import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -31,7 +35,7 @@ import java.util.List;
 
 /** El hub: biblioteca de juegos, "Continuar", importación de ROM y ajustes. */
 public final class MainActivity extends Activity {
-    private static final int REQ_ROMS = 1, REQ_FOLDER = 2, REQ_IMPORT_SAV = 3, REQ_EXPORT_SAV = 4;
+    private static final int REQ_ROMS = 1, REQ_FOLDER = 2, REQ_IMPORT_SAV = 3, REQ_EXPORT_SAV = 4, REQ_COVER = 5;
 
     private LinearLayout content;
     private ScrollView scroll;
@@ -109,6 +113,15 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ap.topMargin = Ui.dp(20);
         content.addView(actions, ap);
+
+        boolean missing = false;
+        for (Library.Game x : games) if (!Library.coverFile(this, x.id).exists()) missing = true;
+        if (missing) {
+            TextView covers = Ui.button(this, "Buscar carátulas en internet", false, v -> autoCovers());
+            LinearLayout.LayoutParams cvl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cvl.topMargin = Ui.dp(10);
+            content.addView(covers, cvl);
+        }
 
         if (games.isEmpty()) {
             addEmptyState();
@@ -268,6 +281,26 @@ public final class MainActivity extends Activity {
                 play(g, true);
             }));
         }
+        body.addView(Ui.row(this, "Buscar carátula en internet", Ui.TEXT, v -> {
+            d[0].dismiss();
+            showCoverSearch(g);
+        }));
+        body.addView(Ui.row(this, "Carátula desde la galería", Ui.TEXT, v -> {
+            d[0].dismiss();
+            pending = g;
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("image/*");
+            startActivityForResult(i, REQ_COVER);
+        }));
+        if (Library.coverFile(this, g.id).exists()) {
+            body.addView(Ui.row(this, "Quitar carátula", Ui.TEXT, v -> {
+                d[0].dismiss();
+                //noinspection ResultOfMethodCallIgnored
+                Library.coverFile(this, g.id).delete();
+                refresh();
+            }));
+        }
         body.addView(Ui.row(this, "Importar guardado (.sav)", Ui.TEXT, v -> {
             d[0].dismiss();
             pending = g;
@@ -303,6 +336,142 @@ public final class MainActivity extends Activity {
         }));
         d[0] = Ui.sheet(this, g.name, body);
         d[0].show();
+    }
+
+    // ------------------------------------------------------------------ carátulas de internet
+
+    /** Hoja con un cuadro de búsqueda; cada resultado muestra su vista previa y al tocarlo se guarda como carátula. */
+    private void showCoverSearch(Library.Game g) {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        EditText q = new EditText(this);
+        q.setText(g.name);
+        q.setSingleLine(true);
+        q.setTextColor(Ui.TEXT);
+        q.setHintTextColor(Ui.MUTED);
+        q.setHint("Nombre del juego");
+        q.setInputType(InputType.TYPE_CLASS_TEXT);
+        q.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        q.setSelectAllOnFocus(true);
+        q.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(14), Ui.dp(12));
+        q.setBackground(Ui.round(Ui.SURFACE2, 14));
+        body.addView(q, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView status = Ui.text(this, "", 13, Ui.MUTED, false);
+        LinearLayout.LayoutParams st = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        st.topMargin = Ui.dp(10);
+        st.leftMargin = Ui.dp(4);
+        body.addView(status, st);
+        LinearLayout results = new LinearLayout(this);
+        results.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rl.topMargin = Ui.dp(8);
+        body.addView(results, rl);
+        Dialog d = Ui.sheet(this, "Carátula de " + g.name, body);
+        final int[] gen = {0};
+        Runnable run = () -> {
+            final int my = ++gen[0];
+            final String text = q.getText().toString().trim();
+            results.removeAllViews();
+            status.setText("Buscando…");
+            new Thread(() -> {
+                List<String> found;
+                String err = null;
+                try {
+                    found = Covers.search(Covers.names(this), text, 8, 0.2);
+                } catch (IOException e) {
+                    found = new ArrayList<>();
+                    err = "No hay conexión o el servidor no responde. Revisa tu internet.";
+                }
+                final List<String> fl = found;
+                final String fe = err;
+                runOnUiThread(() -> {
+                    if (my != gen[0] || !d.isShowing()) return;
+                    status.setText(fe != null ? fe : fl.isEmpty() ? "Sin resultados. Prueba con otro nombre (en inglés suele funcionar mejor)."
+                            : "Toca la que quieras:");
+                    for (String name : fl) results.addView(coverRow(g, name, d));
+                });
+            }).start();
+        };
+        q.setOnEditorActionListener((v, a, e) -> {
+            run.run();
+            return true;
+        });
+        d.show();
+        run.run();
+    }
+
+    private View coverRow(Library.Game g, String name, Dialog d) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(10), Ui.dp(10), Ui.dp(10), Ui.dp(10));
+        row.setBackground(Ui.round(Ui.SURFACE2, 16));
+        ImageView img = new ImageView(this);
+        img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        row.addView(img, new LinearLayout.LayoutParams(Ui.dp(64), Ui.dp(64)));
+        TextView t = Ui.text(this, name, 14, Ui.TEXT, true);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tl.leftMargin = Ui.dp(12);
+        row.addView(t, tl);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Ui.dp(8);
+        row.setLayoutParams(lp);
+        Ui.pressFx(row);
+        // vista previa (pequeña) descargada aparte
+        new Thread(() -> {
+            try {
+                Bitmap b = Covers.download(name, 160);
+                runOnUiThread(() -> img.setImageBitmap(b));
+            } catch (IOException ignored) {
+                // sin vista previa
+            }
+        }).start();
+        row.setOnClickListener(v -> {
+            t.setText("Guardando…");
+            new Thread(() -> {
+                String msg;
+                boolean ok = false;
+                try {
+                    Covers.apply(this, g.id, name);
+                    ok = true;
+                    msg = "Carátula guardada";
+                } catch (IOException e) {
+                    msg = "No se pudo descargar la imagen";
+                }
+                final boolean fok = ok;
+                final String fm = msg;
+                runOnUiThread(() -> {
+                    Toast.makeText(this, fm, Toast.LENGTH_SHORT).show();
+                    if (fok) {
+                        d.dismiss();
+                        refresh();
+                    } else {
+                        t.setText(name);
+                    }
+                });
+            }).start();
+        });
+        return row;
+    }
+
+    private void autoCovers() {
+        final List<Library.Game> games = Library.list(this);
+        Toast.makeText(this, "Buscando carátulas…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String msg;
+            try {
+                int n = Covers.auto(this, games);
+                msg = n == 0 ? "No se encontró ninguna carátula nueva. Prueba con la búsqueda manual (mantén pulsado un juego)."
+                        : n == 1 ? "Se puso 1 carátula" : "Se pusieron " + n + " carátulas";
+            } catch (IOException e) {
+                msg = "No hay conexión o el servidor no responde.";
+            }
+            final String fm = msg;
+            runOnUiThread(() -> {
+                Toast.makeText(this, fm, Toast.LENGTH_LONG).show();
+                refresh();
+            });
+        }).start();
     }
 
     private void confirm(String msg, String ok, Runnable action) {
@@ -371,6 +540,31 @@ public final class MainActivity extends Activity {
         return row;
     }
 
+    /** Lista de opciones excluyentes (una fila por opción, la elegida resaltada). */
+    private View choice(String label, String key, int def, String[] names) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(4), Ui.dp(8), Ui.dp(4), Ui.dp(8));
+        box.addView(Ui.text(this, label, 15, Ui.TEXT, true));
+        TextView[] rows = new TextView[names.length];
+        int cur = Prefs.getInt(this, key, def);
+        for (int i = 0; i < names.length; i++) {
+            final int idx = i;
+            TextView t = Ui.text(this, names[i], 13, Color.WHITE, true);
+            t.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(12), Ui.dp(10));
+            rows[i] = t;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = Ui.dp(6);
+            box.addView(t, lp);
+            t.setOnClickListener(v -> {
+                Prefs.putInt(this, key, idx);
+                for (int k = 0; k < rows.length; k++) rows[k].setBackground(Ui.round(k == idx ? Ui.ACCENT : Ui.SURFACE2, 12));
+            });
+        }
+        for (int k = 0; k < rows.length; k++) rows[k].setBackground(Ui.round(k == cur ? Ui.ACCENT : Ui.SURFACE2, 12));
+        return box;
+    }
+
     private View orientation() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -406,7 +600,11 @@ public final class MainActivity extends Activity {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.addView(slider("Volumen", Prefs.VOLUME, 0, 100, 80, "%"));
-        body.addView(toggle("Imagen suavizada", "Desactívalo para ver los píxeles nítidos", Prefs.SMOOTH, true));
+        body.addView(choice("Calidad de imagen (rescalador)", Prefs.FILTER, 2, new String[]{
+                "Píxeles nítidos (sin filtro)", "Suave (bilineal)", "Nítido ×3 (recomendado)",
+                "Bordes suavizados (Scale3x)", "Pantalla LCD (rejilla)"}));
+        body.addView(choice("Tamaño en pantalla", Prefs.FIT, 0, new String[]{"Llenar el espacio", "Escala entera (píxeles perfectos)"}));
+        body.addView(toggle("Colores de la consola", "Menos saturados, como la pantalla original de la GBA", Prefs.COLORFIX, false));
         body.addView(toggle("Vibración al tocar", null, Prefs.HAPTIC, true));
         body.addView(toggle("FPS y datos de depuración", "Muestra el estado interno en pantalla (útil si un juego se cuelga)", Prefs.FPS, false));
         body.addView(slider("Tamaño de los controles", Prefs.PAD_SCALE, 70, 130, 100, "%"));
@@ -448,6 +646,16 @@ public final class MainActivity extends Activity {
         } else if (req == REQ_FOLDER) {
             Uri tree = data.getData();
             if (tree != null) importInBackground(java.util.Collections.singletonList(tree), true);
+        } else if (req == REQ_COVER && pending != null && data.getData() != null) {
+            final Library.Game g = pending;
+            final Uri u = data.getData();
+            new Thread(() -> {
+                boolean ok = Covers.importImage(this, g.id, u);
+                runOnUiThread(() -> {
+                    Toast.makeText(this, ok ? "Carátula guardada" : "No se pudo leer esa imagen", Toast.LENGTH_SHORT).show();
+                    if (ok) refresh();
+                });
+            }).start();
         } else if (req == REQ_IMPORT_SAV && pending != null && data.getData() != null) {
             copySave(data.getData(), true);
         } else if (req == REQ_EXPORT_SAV && pending != null && data.getData() != null) {
