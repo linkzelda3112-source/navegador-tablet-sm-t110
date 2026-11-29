@@ -82,7 +82,11 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
     private final int filterMode, fitMode;
     private final boolean colorFix, haptic, showFps;
     // imágenes intermedias del rescalador (solo se reservan si el modo las necesita)
-    private final int[] snap = new int[Gba.W * Gba.H];
+    private final int[] snap = new int[Gba.W * Gba.H];     // última imagen terminada (la escribe el hilo del emulador)
+    private final int[] work = new int[Gba.W * Gba.H];     // copia que procesa el hilo de dibujo
+    private final Object snapLock = new Object();
+    private volatile boolean newFrame;
+    private Thread drawThread;
     private final int[] corrected = new int[Gba.W * Gba.H];
     private final int[] big;
     private final Bitmap bigBmp;
@@ -126,6 +130,9 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
         running = true;
         thread = new Thread(this::loop, "gba-emu");
         thread.start();
+        // el rescalado y el dibujo van en otro hilo: así el emulador y el audio nunca esperan a la pantalla
+        drawThread = new Thread(this::drawLoop, "gba-draw");
+        drawThread.start();
     }
 
     void pauseEmu() {
@@ -155,8 +162,10 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
         synchronized (pauseLock) {
             pauseLock.notifyAll();
         }
+        if (drawThread != null) LockSupport.unpark(drawThread);
         if (thread != null) {
             try {
+                if (drawThread != null) drawThread.join(500);
                 thread.join(1500);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -170,7 +179,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
         try {
             int rate = Gba.AUDIO_RATE;
             int min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-            int size = Math.max(min, rate / 8 * 4); // ~125 ms
+            int size = Math.max(min, rate / 5 * 4); // ~200 ms: aguanta tirones sin cortar el sonido
             AudioTrack t = new AudioTrack.Builder()
                     .setAudioAttributes(new AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_GAME)
@@ -275,25 +284,11 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
                     return;
                 }
                 frameNo++;
-                if (!isFast || (frameNo & 3) == 0) {
-                    synchronized (gbaLock) {
-                        System.arraycopy(gba.frame(), 0, snap, 0, snap.length);
-                    }
-                    synchronized (drawLock) {
-                        int[] px = snap;
-                        if (colorFix) {
-                            Scaler.colorCorrect(snap, corrected);
-                            px = corrected;
-                        }
-                        bmp.setPixels(px, 0, Gba.W, 0, 0, Gba.W, Gba.H);
-                        if (big != null) {
-                            Scaler.scale(filterMode, px, big);
-                            bigBmp.setPixels(big, 0, Scaler.OW, 0, 0, Scaler.OW, Scaler.OH);
-                        }
-                        hasFrame = true;
-                        drawFrame();
-                    }
+                synchronized (snapLock) {
+                    System.arraycopy(gba.frame(), 0, snap, 0, snap.length);
                 }
+                newFrame = true;
+                if (drawThread != null) LockSupport.unpark(drawThread);
                 if (++fpsN >= 30) {
                     long now = System.nanoTime();
                     fps = Math.round(fpsN * 1e9f / (now - fpsT));
@@ -324,6 +319,38 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
                     // ya estaba detenido
                 }
                 audio.release();
+            }
+        }
+    }
+
+    /** Hilo de dibujo: toma siempre la última imagen lista (si va lento, salta cuadros sin frenar el juego ni el sonido). */
+    private void drawLoop() {
+        while (running) {
+            if (!newFrame) {
+                LockSupport.parkNanos(20_000_000L);
+                continue;
+            }
+            newFrame = false;
+            synchronized (snapLock) {
+                System.arraycopy(snap, 0, work, 0, work.length);
+            }
+            try {
+                synchronized (drawLock) {
+                    int[] px = work;
+                    if (colorFix) {
+                        Scaler.colorCorrect(work, corrected);
+                        px = corrected;
+                    }
+                    bmp.setPixels(px, 0, Gba.W, 0, 0, Gba.W, Gba.H);
+                    if (big != null) {
+                        Scaler.scale(filterMode, px, big);
+                        bigBmp.setPixels(big, 0, Scaler.OW, 0, 0, Scaler.OW, Scaler.OH);
+                    }
+                    hasFrame = true;
+                    drawFrame();
+                }
+            } catch (RuntimeException e) {
+                // un fallo al dibujar no debe detener el juego
             }
         }
     }
