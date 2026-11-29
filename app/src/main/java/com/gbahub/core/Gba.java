@@ -61,6 +61,15 @@ public final class Gba {
 
     public String saveType() { return bus.save.typeName(); }
 
+    /** Lee un byte de la RAM del juego (EWRAM 0x02…, IWRAM 0x03…) sin efectos secundarios; sirve para los logros. */
+    public int peek8(int addr) {
+        int region = addr >>> 24;
+        int[] m = region == 3 ? bus.iwram : region == 2 ? bus.ewram : null;
+        if (m == null) return 0;
+        int a = addr & (region == 3 ? 0x7FFF : 0x3FFFF);
+        return (m[a >> 2] >>> ((a & 3) << 3)) & 0xFF;
+    }
+
     public boolean isLoaded() { return loaded; }
 
     /** Resumen del estado interno para diagnosticar cuelgues (lo muestra la opción "FPS y datos"). */

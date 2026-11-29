@@ -22,6 +22,13 @@ portadas, "Continuar", estados guardados y ajustes. Android 7+.
 - Ajustes → «Asignar botones del mando»: cambia la tecla de cada botón de la GBA y del avance rápido; si repites una tecla, se intercambian.
 - Dentro del juego, menú de pausa → «Pantalla y calidad»: filtro, tamaño (proporción, escala entera o estirar) y colores, con efecto inmediato.
 
+## Logros
+
+Super Mario Advance 2 (versión USA, código AA2E) tiene logros de bronce, plata, oro y platino. Se detectan leyendo la RAM del juego,
+con un aviso discreto arriba de la pantalla. Se ven en el menú de pausa → «Logros» o manteniendo pulsado el juego en el hub.
+Cada logro guarda si se logró sin avance rápido ni estados guardados («modo difícil»). Los que aún no tienen dirección de memoria
+confirmada aparecen como «Próximamente». Las direcciones salen de [Data Crystal](https://datacrystal.tcrf.net/wiki/Super_Mario_World:_Super_Mario_Advance_2/RAM_map).
+
 ## Calidad de imagen y sonido
 
 - Rescalador (Ajustes): píxeles nítidos, suave, **nítido ×3** (recomendado, sin temblor de píxeles), bordes suavizados

@@ -79,6 +79,10 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
     private volatile int fps;
     private volatile String crash, debug = "";
     private Thread thread;
+    private volatile Achievements ach;
+    private volatile String toastText;
+    private volatile int toastColor;
+    private volatile long toastUntil;
 
     private volatile int filterMode, fitMode;
     private volatile boolean colorFix, gamepadHide, bigValid;
@@ -155,6 +159,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
     void setFast(boolean on) {
         if (fast == on) return;
         fast = on;
+        if (on && ach != null) ach.assisted = true;
         ui.post(() -> host.onFastChanged(on));
         redraw();
     }
@@ -214,6 +219,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
                     if (st.exists()) gba.loadState(readGzip(st));
                 }
                 gba.takeSaveDirty();
+                ach = new Achievements(ctx, game, gba.gameCode());
             }
         } catch (IOException | RuntimeException e) {
             fatal("No se pudo abrir el juego: " + e.getMessage());
@@ -270,6 +276,11 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
                         gba.setKeys(touchMask | keyMask | joyMask);
                         gba.runFrame();
                         n = gba.pullAudio(abuf);
+                        Achievements a = ach;
+                        if (a != null && a.enabled() && (frameNo % 10) == 0) {
+                            if (fast) a.assisted = true;
+                            for (Achievements.Def d : a.check(gba)) announce(d);
+                        }
                         if (showFps && (frameNo & 7) == 0) debug = gba.debugInfo();
                     }
                 } catch (RuntimeException e) {
@@ -410,7 +421,9 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
         try {
             byte[] st = readGzip(f);
             synchronized (gbaLock) {
-                return gba.loadState(st);
+                boolean ok = gba.loadState(st);
+                if (ok && ach != null) ach.assisted = true;
+                return ok;
             }
         } catch (IOException e) {
             return false;
@@ -709,6 +722,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
                 textPaint.setTextAlign(Paint.Align.CENTER);
             }
             drawTopButtons(c, l);
+            drawToast(c, l);
             if (!padOff()) drawPad(c, l);
         } finally {
             try {
@@ -721,6 +735,31 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback {
 
     private int a(float f) {
         return Math.round(255 * Math.max(0f, Math.min(1f, f)));
+    }
+
+    private void announce(Achievements.Def d) {
+        toastText = "Logro desbloqueado · " + d.title;
+        toastColor = Achievements.tierColor(d.tier);
+        toastUntil = System.currentTimeMillis() + 4500;
+    }
+
+    /** Aviso discreto arriba de la pantalla; no pausa el juego ni tapa el HUD de abajo. */
+    private void drawToast(Canvas c, Layout l) {
+        String t = toastText;
+        if (t == null || System.currentTimeMillis() > toastUntil) return;
+        textPaint.setTextSize(Ui.dp(12));
+        textPaint.setTextAlign(Paint.Align.LEFT);
+        float pad = Ui.dp(12), tw = textPaint.measureText(t), h = Ui.dp(32);
+        float w = Math.min(l.screen.width() - Ui.dp(16), tw + pad * 2 + Ui.dp(22));
+        float x = l.screen.centerX() - w / 2f, y = l.screen.top + Ui.dp(8);
+        fill.setStyle(Paint.Style.FILL);
+        fill.setColor(0xE60E0B1A);
+        c.drawRoundRect(x, y, x + w, y + h, h / 2f, h / 2f, fill);
+        fill.setColor(toastColor);
+        c.drawCircle(x + pad + Ui.dp(4), y + h / 2f, Ui.dp(4), fill);
+        textPaint.setColor(0xFFFFFFFF);
+        c.drawText(t, x + pad + Ui.dp(16), y + h / 2f + Ui.dp(4), textPaint);
+        textPaint.setTextAlign(Paint.Align.CENTER);
     }
 
     private void drawTopButtons(Canvas c, Layout l) {

@@ -282,6 +282,10 @@ public final class MainActivity extends Activity {
                 play(g, true);
             }));
         }
+        body.addView(Ui.row(this, "Logros", Ui.TEXT, v -> {
+            d[0].dismiss();
+            Achievements.show(this, g);
+        }));
         body.addView(Ui.row(this, "Buscar carátula en internet", Ui.TEXT, v -> {
             d[0].dismiss();
             showCoverSearch(g);

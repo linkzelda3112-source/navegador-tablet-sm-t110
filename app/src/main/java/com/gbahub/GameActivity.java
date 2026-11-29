@@ -178,6 +178,7 @@ public final class GameActivity extends Activity implements GameView.Host {
         card.addView(Ui.row(this, "Cargar estado", Ui.TEXT, v -> pickSlot(false)));
         fastRow = Ui.row(this, "Avance rápido: desactivado", Ui.TEXT, v -> view.setFast(!view.isFast()));
         card.addView(fastRow);
+        card.addView(Ui.row(this, "Logros", Ui.TEXT, v -> Achievements.show(this, game)));
         card.addView(Ui.row(this, "Pantalla y calidad", Ui.TEXT, v -> showDisplay()));
         card.addView(Ui.row(this, "Reiniciar juego", Ui.TEXT, v -> {
             view.resetGame();
