@@ -41,21 +41,21 @@ final class Achievements {
     }
 
     static final Def[] ALL = {
-            new Def("b1", BRONZE, "Primer salto en Dinosaur Land", "Completa Yoshi's Island 1.", false),
-            new Def("b2", BRONZE, "Amigo verde", "Sube por primera vez a Yoshi y cómete un enemigo con su lengua.", false),
-            new Def("b3", BRONZE, "Capa al viento", "Consigue una Pluma y realiza tu primer vuelo planeado.", false),
+            new Def("b1", BRONZE, "Primer salto en Dinosaur Land", "Completa Yoshi's Island 1.", true),
+            new Def("b2", BRONZE, "Amigo verde", "Sube por primera vez a Yoshi.", true),
+            new Def("b3", BRONZE, "Capa al viento", "Consigue una Pluma y ponte la capa.", true),
             new Def("b4", BRONZE, "Cazador de monedas", "Junta las 5 Monedas Dragón en un mismo nivel.", true),
-            new Def("b5", BRONZE, "Hermano menor al rescate", "Selecciona a Luigi en el mapa y completa cualquier fase con él.", false),
+            new Def("b5", BRONZE, "Hermano menor al rescate", "Selecciona a Luigi en el mapa y completa cualquier fase con él.", true),
             new Def("b6", BRONZE, "Casa encantada", "Termina tu primera Casa Fantasma (Ghost House).", false),
-            new Def("b7", BRONZE, "Llave y cerradura", "Encuentra una cerradura y su llave para abrir una salida secreta.", false),
+            new Def("b7", BRONZE, "Llave y cerradura", "Abre una salida secreta (con llave y cerradura o de otra forma).", true),
             new Def("s1", SILVER, "Domador de Reznor", "Derrota al jefe de la primera fortaleza.", false),
             new Def("s2", SILVER, "Tiro de giro", "Aplasta un bloque giratorio o un enemigo espinoso con el salto giro.", false),
             new Def("s3", SILVER, "Yoshi de colores", "Alimenta a un Yoshi con caparazones de colores para activar sus habilidades.", false),
             new Def("s4", SILVER, "Star Road abierto", "Accede por primera vez a la Star Road.", true),
             new Def("s5", SILVER, "Récord en Mario Bros.", "Consigue una racha o puntuación alta en el minijuego Mario Bros.", false),
             new Def("g1", GOLD, "Rey de Dinosaur Land", "Derrota a Bowser en el castillo final y rescata a la Princesa Peach.", true),
-            new Def("g2", GOLD, "Explorador de Star World", "Completa todas las fases de Star World y desbloquea la Special Zone.", false),
-            new Def("g3", GOLD, "Maestro de los secretos", "Encuentra las 96 salidas del juego.", false),
+            new Def("g2", GOLD, "Explorador de Star World", "Completa Star World y llega a la Special Zone.", true),
+            new Def("g3", GOLD, "Maestro de los secretos", "Encuentra las 96 salidas del juego.", true),
             new Def("g4", GOLD, "Coleccionista obsesivo", "Reúne todas las Monedas Dragón de todo el juego.", false),
             new Def("g5", GOLD, "Sin save states", "Derrota a un jefe o pasa un castillo difícil sin cargar estados guardados.", false),
             new Def("p1", PLATINUM, "Leyenda de Super Mario Advance 2", "Desbloquea todos los demás logros del juego.", true),
@@ -108,20 +108,44 @@ final class Achievements {
         return enabled;
     }
 
-    /** Lee la RAM y devuelve los logros que se acaban de lograr. Llamar cada pocos cuadros desde el hilo del emulador. */
+    private int prevClear = -1;
+
+    /**
+     * Lee la RAM y devuelve los logros que se acaban de lograr. Llamar cada pocos cuadros desde el hilo del emulador.
+     * Direcciones de la versión USA; las marcadas «probado» se comprobaron ejecutando la ROM en el ordenador.
+     */
     List<Def> check(Gba g) {
         List<Def> out = new ArrayList<>();
         if (!enabled) return out;
-        // direcciones de la versión USA (Data Crystal: «Super Mario World: Super Mario Advance 2/RAM map»)
-        if (!done.contains("b4") && g.peek8(0x030054C9) >= 5) unlock("b4", out);
-        if (!done.contains("s4") && g.peek8(0x030042FE) == 6) unlock("s4", out);
-        if (!done.contains("g1") && g.peek8(0x030055C9) == 1) unlock("g1", out);
+        int exits = g.peek8(0x030042F5);   // salidas encontradas (probado: es el número que muestra la pantalla de archivos)
+        int level = g.peek8(0x030042C0);   // nivel del mapa (probado: 0x28 casa de Yoshi, 0x29 Yoshi's Island 1, 0x2A Yoshi's Island 2)
+        int clear = g.peek8(0x030055CA);   // desvanecido al terminar un nivel: llega a 0x40 al pasar la meta (probado; no sube al morir)
+        int map = g.peek8(0x030042FE);     // 0 Donut, 1 Yoshi's Island, 2 Vanilla, 3 Forest, 4 Valley, 5 Special Zone, 6 Star World
+        boolean justCleared = prevClear >= 0 && prevClear < 0x40 && clear >= 0x40;
+        prevClear = clear;
+        if (justCleared) {
+            if (level == 0x29) tryUnlock("b1", out);
+            if (g.peek8(0x030042FC) == 1) tryUnlock("b5", out);
+            if (g.peek8(0x030054C5) == 1) tryUnlock("b7", out);
+        }
+        if (g.peek8(0x030054C9) >= 5) tryUnlock("b4", out);      // monedas Dragón del nivel actual
+        if (g.peek8(0x03004300) == 2) tryUnlock("b3", out);      // estado de poder: capa
+        int yoshi = g.peek8(0x0300433E);                         // color del Yoshi que llevas (4, 6, 8 o 10)
+        if (yoshi == 4 || yoshi == 6 || yoshi == 8 || yoshi == 10) tryUnlock("b2", out);
+        if (map == 6) tryUnlock("s4", out);
+        if (map == 5) tryUnlock("g2", out);
+        if (g.peek8(0x030055C9) == 1) tryUnlock("g1", out);      // bandera del nivel final
+        if (exits >= 96 && exits < 200) tryUnlock("g3", out);
         if (!done.contains("p1")) {
             boolean all = true;
             for (Def d : ALL) if (d.tier != PLATINUM && !done.contains(d.id)) all = false;
-            if (all) unlock("p1", out);
+            if (all) tryUnlock("p1", out);
         }
         return out;
+    }
+
+    private void tryUnlock(String id, List<Def> out) {
+        if (!done.contains(id)) unlock(id, out);
     }
 
     private void unlock(String id, List<Def> out) {

@@ -26,8 +26,8 @@ portadas, "Continuar", estados guardados y ajustes. Android 7+.
 
 Super Mario Advance 2 (versión USA, código AA2E) tiene logros de bronce, plata, oro y platino. Se detectan leyendo la RAM del juego,
 con un aviso discreto arriba de la pantalla. Se ven en el menú de pausa → «Logros» o manteniendo pulsado el juego en el hub.
-Cada logro guarda si se logró sin avance rápido ni estados guardados («modo difícil»). Los que aún no tienen dirección de memoria
-confirmada aparecen como «Próximamente». Las direcciones salen de [Data Crystal](https://datacrystal.tcrf.net/wiki/Super_Mario_World:_Super_Mario_Advance_2/RAM_map).
+Cada logro guarda si se logró sin avance rápido ni estados guardados («modo difícil»). Las direcciones se comprobaron ejecutando la ROM USA en el ordenador (fin de nivel, número de nivel, salidas, personaje).
+Los que aún no se detectan aparecen como «Próximamente». Las direcciones salen de [Data Crystal](https://datacrystal.tcrf.net/wiki/Super_Mario_World:_Super_Mario_Advance_2/RAM_map).
 
 ## Calidad de imagen y sonido
 

@@ -70,6 +70,16 @@ public final class Gba {
         return (m[a >> 2] >>> ((a & 3) << 3)) & 0xFF;
     }
 
+    /** Escribe un byte en la RAM del juego (solo para pruebas de logros en el ordenador). */
+    public void poke8(int addr, int v) {
+        int region = addr >>> 24;
+        int[] m = region == 3 ? bus.iwram : region == 2 ? bus.ewram : null;
+        if (m == null) return;
+        int a = addr & (region == 3 ? 0x7FFF : 0x3FFFF);
+        int sh = (a & 3) << 3;
+        m[a >> 2] = (m[a >> 2] & ~(0xFF << sh)) | ((v & 0xFF) << sh);
+    }
+
     public boolean isLoaded() { return loaded; }
 
     /** Resumen del estado interno para diagnosticar cuelgues (lo muestra la opción "FPS y datos"). */
