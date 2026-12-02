@@ -89,6 +89,8 @@ public final class ClassPatcher {
 
         // Methodref(es) de Class.getResourceAsStream
         boolean[] target = new boolean[cpCount];
+        boolean[] gcStatic = new boolean[cpCount];
+        boolean[] gcVirtual = new boolean[cpCount];
         boolean any = false;
         for (int i = 1; i < cpCount; i++) {
             if (tag[i] != 10) continue;
@@ -101,9 +103,12 @@ public final class ClassPatcher {
                     && "(Ljava/lang/String;)Ljava/io/InputStream;".equals(desc)) {
                 target[i] = true;
                 any = true;
+            } else if ("java/lang/System".equals(cls) && "gc".equals(name) && "()V".equals(desc)) {
+                gcStatic[i] = true;
+            } else if ("java/lang/Runtime".equals(cls) && "gc".equals(name) && "()V".equals(desc)) {
+                gcVirtual[i] = true;
             }
         }
-        if (!any) return in;
 
         // indices de las nuevas entradas
         int iOwnerUtf = cpCount, iOwnerCls = cpCount + 1, iName = cpCount + 2, iDesc = cpCount + 3,
@@ -125,7 +130,7 @@ public final class ClassPatcher {
                     int body = q + 6;
                     if (pass == 1 && "Code".equals(utf(b, off, tag, nameIdx))) {
                         int codeLen = s4(b, body + 4);
-                        changed += patchCode(b, body + 8, codeLen, target, iRef);
+                        changed += patchCode(b, body + 8, codeLen, target, gcStatic, gcVirtual, iRef);
                     }
                     q = body + len;
                 }
@@ -133,6 +138,7 @@ public final class ClassPatcher {
         }
         if (changed == 0) return in;
         count[0] += changed;
+        if (!any) return b; // solo se quitaron llamadas a gc(): no hace falta tocar la tabla de constantes
 
         try {
             ByteArrayOutputStream bos = new ByteArrayOutputStream(b.length + 128);
@@ -154,7 +160,8 @@ public final class ClassPatcher {
         }
     }
 
-    private static int patchCode(byte[] b, int start, int len, boolean[] target, int newRef) {
+    private static int patchCode(byte[] b, int start, int len, boolean[] target,
+                                 boolean[] gcStatic, boolean[] gcVirtual, int newRef) {
         int changed = 0;
         int pc = 0;
         while (pc < len) {
@@ -167,6 +174,17 @@ public final class ClassPatcher {
                     b[at] = (byte) 0xB8;
                     b[at + 1] = (byte) (newRef >> 8);
                     b[at + 2] = (byte) newRef;
+                    changed++;
+                } else if (idx < gcVirtual.length && gcVirtual[idx]) {
+                    // Runtime.getRuntime().gc(): descartar la referencia y no hacer nada
+                    b[at] = (byte) 0x57; b[at + 1] = 0; b[at + 2] = 0;
+                    changed++;
+                }
+                size = 3;
+            } else if (op == 0xB8) {
+                int idx = u2(b, at + 1);
+                if (idx < gcStatic.length && gcStatic[idx]) {
+                    b[at] = 0; b[at + 1] = 0; b[at + 2] = 0; // System.gc() -> nop nop nop
                     changed++;
                 }
                 size = 3;
