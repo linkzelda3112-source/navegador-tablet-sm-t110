@@ -18,7 +18,6 @@ public final class Converter {
             System.setOut(cap);
             System.setErr(cap);
             String[] args = {
-                    "--dex",
                     "--no-strict",
                     "--output=" + outJar.getAbsolutePath(),
                     inJar.getAbsolutePath()
