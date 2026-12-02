@@ -17,12 +17,22 @@ public final class Converter {
             if (outJar.exists()) { outJar.setWritable(true); outJar.delete(); }
             System.setOut(cap);
             System.setErr(cap);
+            File patched = new File(outJar.getAbsolutePath() + ".patched.jar");
+            File src = inJar;
+            try {
+                int n = ClassPatcher.patchJar(inJar, patched);
+                GameLog.info("Parche de recursos: " + n + " llamadas");
+                src = patched;
+            } catch (Throwable t) {
+                GameLog.info("No se pudo parchear el jar: " + t);
+            }
             String[] args = {
                     "--no-strict",
                     "--output=" + outJar.getAbsolutePath(),
-                    inJar.getAbsolutePath()
+                    src.getAbsolutePath()
             };
             com.android.dx.command.dexer.Main.main(args);
+            patched.delete();
         } catch (Throwable t) {
             return "dx fallo: " + t + "\n" + captured.toString();
         } finally {

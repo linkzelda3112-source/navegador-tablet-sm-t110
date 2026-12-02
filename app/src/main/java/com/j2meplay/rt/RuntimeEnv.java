@@ -27,6 +27,12 @@ public final class RuntimeEnv {
         return l.getResourceAsStream(n);
     }
 
+    /** Sustituye a Class.getResourceAsStream en el bytecode del juego (ver ClassPatcher). */
+    public static InputStream classResource(Class<?> c, String name) {
+        if (name == null) throw new NullPointerException();
+        return openResource(name);
+    }
+
     public static File rmsDir() {
         File d = new File(dataDir, "rms");
         if (!d.exists()) d.mkdirs();
