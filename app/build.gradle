@@ -1,0 +1,37 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.j2meplay'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.j2meplay"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    // dx: convierte el bytecode Java de los juegos J2ME a dex, directamente en el telefono
+    implementation 'com.jakewharton.android.repackaged:dalvik-dx:9.0.0_r3'
+}
