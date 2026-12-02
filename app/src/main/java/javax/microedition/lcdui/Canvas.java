@@ -139,6 +139,7 @@ public abstract class Canvas extends Displayable {
         synchronized (Display.frameLock) {
             g.reset();
             g.setClip(x, y, w, h);
+            Display.paintCalls++;
             try {
                 paint(g);
             } catch (Throwable t) {

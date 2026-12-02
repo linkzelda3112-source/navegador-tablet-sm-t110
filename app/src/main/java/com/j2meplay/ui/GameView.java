@@ -29,6 +29,11 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback {
     private int frames;
     private long fpsStart;
     private int fps;
+    private final long created = System.currentTimeMillis();
+
+    private void requestFrameLater() {
+        postDelayed(new Runnable() { public void run() { requestFrame(); } }, 700);
+    }
 
     public GameView(Context ctx, ScreenLayout layout, GameSettings settings) {
         super(ctx);
@@ -97,7 +102,22 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback {
             if (c == null) return;
             c.drawColor(Color.BLACK);
             Bitmap bmp = Display.getScreenBitmap();
-            if (bmp == null) return;
+            if (bmp == null || Display.framesDone == 0) {
+                long el = System.currentTimeMillis() - created;
+                String l1 = bmp == null ? "Iniciando el juego..." : "Cargando el juego...";
+                textPaint.setTextAlign(Paint.Align.CENTER);
+                c.drawText(l1, c.getWidth() / 2f, c.getHeight() * 0.25f, textPaint);
+                if (el > 6000) {
+                    textPaint.setTextSize(30f);
+                    c.drawText("Si sigue en negro: boton Atras > Ver registro", c.getWidth() / 2f, c.getHeight() * 0.25f + 56, textPaint);
+                    c.drawText("pantalla=" + Display.currentName().replaceAll(".*\\.", "") + " paint=" + Display.paintCalls,
+                            c.getWidth() / 2f, c.getHeight() * 0.25f + 100, textPaint);
+                    textPaint.setTextSize(36f);
+                }
+                textPaint.setTextAlign(Paint.Align.LEFT);
+                requestFrameLater();
+                return;
+            }
             bmpPaint.setFilterBitmap(settings.smooth && layout.scale != Math.floor(layout.scale));
             dst.set(layout.game);
             src.set(0, 0, bmp.getWidth(), bmp.getHeight());

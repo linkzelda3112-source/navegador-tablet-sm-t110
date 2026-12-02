@@ -74,10 +74,25 @@ public final class GameRuntime {
         java.lang.reflect.Constructor<?> k = c.getDeclaredConstructor();
         k.setAccessible(true);
         midlet = (MIDlet) k.newInstance();
+        startWatchdog();
         GameLog.info("MIDlet creado, llamando a startApp()");
         started = true;
         midlet.engineStart();
         GameLog.info("startApp() termino");
+    }
+
+    private void startWatchdog() {
+        Thread w = new Thread(new Runnable() {
+            public void run() {
+                for (int i = 1; i <= 8; i++) {
+                    try { Thread.sleep(2500); } catch (InterruptedException e) { return; }
+                    GameLog.info("estado +" + (i * 2.5) + "s: pantalla=" + Display.currentName()
+                            + " paint()=" + Display.paintCalls + " cuadros=" + Display.framesDone);
+                }
+            }
+        }, "watchdog");
+        w.setDaemon(true);
+        w.start();
     }
 
     private void setSystemProperties() {

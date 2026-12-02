@@ -13,6 +13,9 @@ public class Display {
     /** Tamano logico de pantalla del telefono emulado. */
     public static volatile int screenWidth = 240, screenHeight = 320;
     public static volatile boolean hasTouch = true;
+    /** Diagnostico: cuantas veces se llamo a paint() y cuantos cuadros se presentaron. */
+    public static volatile int paintCalls, framesDone;
+    public static String currentName() { Displayable d = current; return d == null ? "(ninguno)" : d.getClass().getName(); }
     /** Bloqueo del cuadro: el hilo de dibujo de Android lo toma al copiar el bitmap. */
     public static final Object frameLock = new Object();
 
@@ -44,7 +47,7 @@ public class Display {
 
     public static Displayable getCurrentDisplayable() { return current; }
 
-    static void frameDone() { Host h = host; if (h != null) h.frameReady(); }
+    static void frameDone() { framesDone++; Host h = host; if (h != null) h.frameReady(); }
 
     static void notifyChanged(Displayable d) {
         Host h = host;
