@@ -1,6 +1,6 @@
 # Sendero del Errante
 
-Roguelite RPG vertical para Android. El héroe avanza y pelea solo; tú eliges el camino y lo
+Roguelite RPG vertical en pixel art para Android. El héroe avanza y pelea solo; tú eliges el camino y lo
 ayudas con toques. Sin internet, sin cuentas, sin librerías externas.
 
 ## Cómo se juega
@@ -19,8 +19,8 @@ ayudas con toques. Sin internet, sin cuentas, sin librerías externas.
 
 ## Estructura
 
-- `app/src/main/assets/` el juego completo en HTML5: `index.html`, `style.css`, `art.js` (todo el arte se dibuja
-  por código en Canvas) y `game.js` (reglas, combate, rutas, guardado).
+- `app/src/main/assets/` el juego completo en HTML5: `index.html`, `style.css`, `art.js` (todo el arte es pixel art
+  dibujado por código: sprites, fondos con tramado, íconos) y `game.js` (reglas, combate, rutas, guardado).
 - `app/src/main/java/com/senderoerrante/MainActivity.java` WebView a pantalla completa, en vertical.
 - Para probarlo en el navegador, abre `app/src/main/assets/index.html`.
 
