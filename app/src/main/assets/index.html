@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0a1117">
+<title>Sendero del Errante</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <header id="hud">
+    <div class="hprow">
+      <div id="hpbar"><div id="hpfill"></div><div id="hptext">HP: 0 / 0</div></div>
+      <div id="coins"><i class="coin"></i><span id="coinn">0</span></div>
+    </div>
+    <div id="xpbar"><div id="xpfill"></div><span id="xplabel">EXP</span></div>
+  </header>
+
+  <section id="stage">
+    <canvas id="cv"></canvas>
+    <div id="zonebanner">ZONA 1</div>
+  </section>
+
+  <section id="map" class="busy">
+    <svg id="lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+    <div id="nodes"></div>
+  </section>
+
+  <section id="controls">
+    <div id="skills">
+      <button class="skill" id="sk0" style="--c:#ff8a3d" aria-label="Corte Ígneo">
+        <span><svg viewBox="0 0 24 24"><path d="M5 20L16 9" /><path d="M14 4c0 3 4 4 4 8a4 4 0 0 1-8 0c0-1.6.8-2.6 1.6-3.4.2 1.4.8 2 1.4 2.2C13 9 13 6 14 4z" class="fillsoft"/></svg></span>
+        <em></em><label>CORTE ÍGNEO</label>
+      </button>
+      <button class="skill" id="sk1" style="--c:#52d273" aria-label="Curación">
+        <span><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" class="thick"/></svg></span>
+        <em></em><label>CURACIÓN</label>
+      </button>
+      <button class="skill" id="sk2" style="--c:#6fb6ff" aria-label="Tormenta">
+        <span><svg viewBox="0 0 24 24"><path d="M7 15a4 4 0 0 1 .6-7.9A5 5 0 0 1 17 7.5 3.8 3.8 0 0 1 17 15z" class="fillsoft"/><path d="M12.5 11l-2.5 4h3l-1.5 4.5"/></svg></span>
+        <em></em><label>TORMENTA</label>
+      </button>
+    </div>
+    <div id="atkrow">
+      <button id="atk">
+        <svg viewBox="0 0 24 24"><path d="M13 2L4 14h6l-1 8 9-12h-6z" fill="currentColor" stroke="none"/></svg>
+        <span><b>ATAQUE RÁPIDO</b><small id="atksub">¡Toca para golpear!</small></span>
+      </button>
+      <div id="combo"><small>COMBO</small><b id="combon">x0</b></div>
+    </div>
+  </section>
+
+  <nav id="tabs">
+    <button data-tab="hero">Héroe</button>
+    <button data-tab="inv">Inventario</button>
+    <button data-tab="talents">Talentos</button>
+    <button data-tab="shop">Tienda</button>
+  </nav>
+
+  <div id="sheet" hidden>
+    <div class="sheetcard">
+      <header><h2 id="sheettitle"></h2><button id="sheetclose" aria-label="Cerrar">Cerrar</button></header>
+      <div id="sheetbody"></div>
+    </div>
+  </div>
+
+  <div id="modal" hidden>
+    <div class="modalcard">
+      <h2 id="mtitle"></h2>
+      <div id="mbody"></div>
+      <div id="mbtns"></div>
+    </div>
+  </div>
+
+</div>
+<script src="art.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

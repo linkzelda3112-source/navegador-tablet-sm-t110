@@ -1,69 +1,30 @@
-# Lumina — reproductor de música para Android
+# Sendero del Errante
 
-Reproductor elegante para tus archivos de música locales (mp3, m4a, flac, ogg, opus, wav…).
-Sin cuentas y sin librerías externas (solo usa internet si tú buscas una carátula en línea): todo el dibujo (íconos, listas, barra de
-progreso) está hecho a mano con Canvas. Versión 1.2.0 · Android 7+ · vertical.
+Roguelite RPG vertical para Android. El héroe avanza y pelea solo; tú eliges el camino y lo
+ayudas con toques. Sin internet, sin cuentas, sin librerías externas.
 
-## Dónde busca la música
+## Cómo se juega
 
-Tú decides, en la pantalla de fuentes (botón de carpeta arriba a la derecha):
-
-- **Buscar en todo el teléfono**: usa el índice de música de Android (pide permiso de audio).
-- **Elegir una carpeta**: abre el selector del sistema y solo lee esa carpeta (y sus subcarpetas).
-  Puedes agregar varias. No requiere permiso de almacenamiento.
-
-La biblioteca se guarda en caché, así que la app abre al instante y se actualiza en segundo plano.
-
-## Qué incluye
-
-- Pestañas **Canciones / Álbumes / Artistas**, búsqueda instantánea y "reproducir en aleatorio".
-- Mini reproductor flotante y pantalla **Reproduciendo** con portada grande, fondo que toma el
-  color de la portada, barra para adelantar, aleatorio y repetir (lista / una canción).
-- Reproducción en segundo plano con notificación, controles en pantalla de bloqueo y auriculares,
-  pausa automática al desconectar audífonos o recibir una llamada.
-
-## Carátulas y temas
-
-- En "Reproduciendo", el botón de imagen permite poner una **carátula propia**: una imagen del
-  teléfono o una **búsqueda en línea** (API pública de iTunes, sin cuenta). Se aplica a todo el álbum.
-- El botón de paleta abre **Ajustes**: 6 temas (Medianoche, Esmeralda, Rosa, Océano, Carbón, Marfil),
-  3 fondos para "Reproduciendo" (color de portada, difuminado, liso) y el permiso de batería para
-  que la música siga sonando en segundo plano (en Honor/Huawei, activa también "Ejecutar en segundo plano").
+- **Rutas**: antes de cada tramo el camino se divide en 2 o 3 opciones. Combate, Élite (reliquia),
+  Fogata (curar o afilar el arma), Evento (decisión con riesgo), Tesoro y, en la etapa 20, el Jefe de zona.
+- **Combate automático + toques**: toca a un enemigo para hacerle daño extra y cargar tus habilidades.
+  Si un enemigo brilla en rojo va a dar un golpe fuerte: tócalo a tiempo para pararlo y devolver un crítico.
+- **Habilidades**: Corte Ígneo (daño y quemadura), Curación y Tormenta (rayos). **Ataque Rápido** golpea
+  o para; el combo sube con cada toque y aumenta el daño.
+- **Subir de nivel**: el juego se pausa y eliges 1 de 3 mejoras (comunes, raras y épicas).
+- **Entre partidas**: las monedas se gastan en Talentos (vida, fuerza, agilidad, suerte) y en la Tienda.
+  Monedas, talentos y récord se guardan en el teléfono.
+- 4 zonas con jefe propio: Bosque Sombrío, Ruinas Olvidadas, Pantano Maldito y Cumbre Helada. Después el ciclo
+  se repite con enemigos más duros.
 
 ## Estructura
 
-`Library` (fuentes, escaneo, caché) · `ArtCache` (portadas) · `MusicService` (reproducción) ·
-`MainActivity` (pantallas) · vistas propias: `NowPlayingView`, `MiniPlayerView`, `SourcesView`,
-`RowView`, `SeekView`, `TabsView`, `IconView` · `Icons` (íconos por código) · `Ui` (estilo).
+- `app/src/main/assets/` el juego completo en HTML5: `index.html`, `style.css`, `art.js` (todo el arte se dibuja
+  por código en Canvas) y `game.js` (reglas, combate, rutas, guardado).
+- `app/src/main/java/com/senderoerrante/MainActivity.java` WebView a pantalla completa, en vertical.
+- Para probarlo en el navegador, abre `app/src/main/assets/index.html`.
 
-Cada push a `main` compila el APK con GitHub Actions y lo publica en Releases.
+## APK
 
-## Novedades 1.7
-
-- Botones Inicio / Canciones / Álbumes / Artistas en píldoras con degradado que se deslizan.
-- Iconos de la cabecera en círculos; la canción que suena resalta su fila.
-
-## Novedades 1.6
-
-- Colores nuevos: Aurora, Atardecer, Neón, Selva, Chicle y Perla.
-- Pantalla principal rediseñada: tarjeta grande con ondas animadas, tus números y botón Aleatorio; accesos con degradado; entrada animada.
-
-## Novedades 1.5
-
-- Diseño con vida: fondo con halos que flotan, saludo según la hora, filas que entran en cascada, cambio suave entre pestañas, mini-reproductor que sube con rebote, destello en el botón de aleatorio y rebote al tocar canciones.
-
-## Novedades 1.4
-
-- Modo mi playlist (candado arriba): eliges los artistas o canciones que entran en tu playlist; al activarlo solo se ven y suenan esos. Al desactivarlo vuelve toda tu música.
-
-## Novedades 1.3
-
-- Aleatorio: el botón de ajustes (a la derecha de «Reproducir en aleatorio») deja excluir artistas o canciones para que nunca salgan.
-- Aleatorio sin repetir: suenan todas una vez antes de volver a empezar, y la primera del nuevo ciclo nunca es la última que sonó.
-
-## Novedades 1.2
-
-- Pantalla de **Inicio** estilo Spotify: saludo, accesos a *Me encanta*, *Me gusta*, *Éxitos* y *Recientes*.
-- **Me gusta** (pulgar) y **Me encanta** (corazón) desde “Reproduciendo”; marcas en las listas.
-- **Éxitos**: con internet descarga las canciones más escuchadas de tu país (lista pública de Apple) y muestra cuáles tienes en tu biblioteca.
-- Arreglo: el mini reproductor ya no se encima sobre “Reproduciendo”.
+Cada push a `main` compila el APK con GitHub Actions y lo publica en **Releases**
+(`sendero-del-errante.apk`). Android 7+ · vertical.
