@@ -78,7 +78,7 @@
     imp:    { hp: 30, atk: 9, int: 1.25, xp: 10, coin: 7, h: 84, w: 46, heavy: 0 },
     beast:  { hp: 95, atk: 11, int: 1.9, xp: 20, coin: 14, h: 62, w: 84, heavy: 3 },
     ogre:   { hp: 280, atk: 15, int: 1.8, xp: 70, coin: 55, h: 116, w: 72, heavy: 2 },
-    boss:   { hp: 1200, atk: 20, int: 1.6, xp: 240, coin: 240, h: 196, w: 150, heavy: 3 },
+    boss:   { hp: 1200, atk: 20, int: 1.6, xp: 240, coin: 240, h: 196, w: 176, heavy: 3 },
   };
 
   const NODE = {
@@ -99,37 +99,37 @@
   };
 
   const SKILLS = [
-    { id: 'fire', cd: 7 },
-    { id: 'heal', cd: 12 },
-    { id: 'storm', cd: 10 },
+    { id: 'fire', cost: 8, n: 'Corte Ígneo' },
+    { id: 'heal', cost: 10, n: 'Curación' },
+    { id: 'storm', cost: 12, n: 'Tormenta' },
   ];
 
   const RAR = { c: 'COMÚN', r: 'RARA', e: 'ÉPICA' };
   const CARDS = [
-    { id: 'spd', n: 'Filo Veloz', d: '+20% de velocidad de ataque', t: 'c', fn: h => { h.spdMul *= 1.2; } },
+    { id: 'spd', n: 'Filo Veloz', d: '+20% de velocidad: más opciones de turno extra', t: 'c', fn: h => { h.spdMul *= 1.2; } },
     { id: 'dmg', n: 'Fuerza Bruta', d: '+18% de daño', t: 'c', fn: h => { h.dmgMul *= 1.18; } },
     { id: 'hp', n: 'Corazón de Roble', d: '+25% de vida máxima y curas 25%', t: 'c', fn: h => { h.hpMul *= 1.25; }, heal: 0.25 },
     { id: 'crit', n: 'Ojo de Halcón', d: '+12% de probabilidad de crítico', t: 'c', fn: h => { h.crit += 0.12; } },
-    { id: 'cdr', n: 'Maestría', d: 'Las habilidades se recargan 15% más rápido', t: 'c', fn: h => { h.cdr = Math.min(0.6, h.cdr + 0.15); } },
+    { id: 'cdr', n: 'Maestría', d: 'Las habilidades cuestan 15% menos de MP', t: 'c', fn: h => { h.cdr = Math.min(0.6, h.cdr + 0.15); } },
     { id: 'armor', n: 'Piel de Piedra', d: 'Recibes 12% menos de daño', t: 'c', fn: h => { h.armor = Math.min(0.6, h.armor + 0.12); } },
-    { id: 'tap', n: 'Dedos Rápidos', d: 'Tus toques hacen +60% de daño', t: 'c', fn: h => { h.tapMul *= 1.6; } },
-    { id: 'regen', n: 'Savia Vital', d: 'Regeneras 0.8% de vida por segundo', t: 'r', fn: h => { h.regen += 0.008; } },
+    { id: 'tap', n: 'Golpe Certero', d: 'Tu ataque básico hace +60% de daño', t: 'c', fn: h => { h.tapMul *= 1.6; } },
+    { id: 'regen', n: 'Savia Vital', d: 'Regeneras 3% de vida cada turno', t: 'r', fn: h => { h.regen += 0.03; } },
     { id: 'steal', n: 'Sed de Sangre', d: 'Recuperas 5% del daño como vida', t: 'r', fn: h => { h.steal += 0.05; } },
-    { id: 'combo', n: 'Ritmo Frenético', d: '+1% de daño extra por punto de combo', t: 'r', fn: h => { h.comboBonus += 0.01; } },
+    { id: 'combo', n: 'Ritmo Frenético', d: '+2% de daño extra por punto de racha', t: 'r', fn: h => { h.comboBonus += 0.02; } },
     { id: 'gold', n: 'Fortuna', d: '+30% de monedas', t: 'r', fn: h => { h.goldMul *= 1.3; } },
-    { id: 'poison', n: 'Toque Venenoso', d: 'Tus toques envenenan al enemigo', t: 'e', once: true, fn: h => { h.poison = true; } },
+    { id: 'poison', n: 'Toque Venenoso', d: 'Tu ataque básico envenena al enemigo', t: 'e', once: true, fn: h => { h.poison = true; } },
     { id: 'thorns', n: 'Espinas', d: 'Reflejas 35% del daño que recibes', t: 'e', fn: h => { h.thorns += 0.35; } },
-    { id: 'parry', n: 'Guardia Perfecta', d: 'Parada más amplia (+0.3 s) y curas 6% al parar', t: 'e', fn: h => { h.parryWin += 0.3; h.parryHeal += 0.06; } },
+    { id: 'parry', n: 'Guardia Perfecta', d: 'Defender reduce 20% más y curas 6% al contraatacar', t: 'e', fn: h => { h.guardPow = Math.min(0.75, h.guardPow + 0.2); h.parryHeal += 0.06; } },
   ];
   const RELICS = [
     { id: 'r_fang', n: 'Colmillo de Jabalí', d: '+30% de daño', fn: h => { h.dmgMul *= 1.3; } },
     { id: 'r_amulet', n: 'Amuleto del Errante', d: '+35% de vida máxima', fn: h => { h.hpMul *= 1.35; } },
-    { id: 'r_horn', n: 'Cuerno Rúnico', d: 'Habilidades -25% de recarga', fn: h => { h.cdr = Math.min(0.6, h.cdr + 0.25); } },
+    { id: 'r_horn', n: 'Cuerno Rúnico', d: 'Habilidades cuestan 25% menos de MP', fn: h => { h.cdr = Math.min(0.6, h.cdr + 0.25); } },
     { id: 'r_eye', n: 'Ojo de Basilisco', d: '+15% de crítico y críticos x2.5', fn: h => { h.crit += 0.15; h.critMul = 2.5; } },
     { id: 'r_storm', n: 'Gema de Tormenta', d: 'Tormenta lanza 3 rayos más', fn: h => { h.stormBonus += 3; } },
     { id: 'r_ember', n: 'Brasas Eternas', d: 'Corte Ígneo quema el doble', fn: h => { h.fireBurn *= 2; } },
     { id: 'r_moss', n: 'Escudo Musgoso', d: 'Recibes 20% menos de daño', fn: h => { h.armor = Math.min(0.6, h.armor + 0.2); } },
-    { id: 'r_hourglass', n: 'Reloj de Arena', d: '+25% de velocidad de ataque', fn: h => { h.spdMul *= 1.25; } },
+    { id: 'r_hourglass', n: 'Reloj de Arena', d: '+25% de velocidad: más opciones de turno extra', fn: h => { h.spdMul *= 1.25; } },
   ];
 
   const goldAmt = m => Math.round(ri(70, 120) * m * (1 + (G.stage - 1) * 0.12) * (1 + (G.zone - 1) * 0.6) * G.hero.goldMul);
@@ -166,9 +166,9 @@
   const G = {
     mode: 'title', t: 0, zone: 1, stage: 1, routes: [], scroll: 0, walkT: 0, pendingNode: null, chosen: -1,
     freeze: true, modalOpen: false, panelOpen: false, hidden: false,
-    enemies: [], hero: null, combo: 0, comboT: 0, shake: 0, hitstop: 0,
+    enemies: [], hero: null, combo: 0, turn: 'none', sel: null, guard: false, turnNo: 0, fightId: 0, shake: 0, hitstop: 0,
     particles: [], floats: [], fx: [], timers: [], fireflies: [],
-    kills: 0, runCoins: 0, pendingLevels: 0, relics: [], picks: {}, cd: [0, 0, 0], cdMax: [7, 12, 10],
+    kills: 0, runCoins: 0, pendingLevels: 0, relics: [], picks: {},
     fightType: 'combat', victory: false, dying: false, flashHp: 0, coinShow: 0, returnModal: null,
   };
 
@@ -198,16 +198,16 @@
       lvl: 1, xp: 0, need: xpNeed(1), baseHp: 220, baseAtk: 16,
       hpMul: 1 + 0.08 * tl.hp, dmgMul: 1 + 0.06 * tl.dmg, spdMul: 1 + 0.04 * tl.spd,
       crit: 0.05 + 0.02 * tl.luck, critMul: 2, armor: 0, steal: 0, cdr: 0, tapMul: 1, poison: false,
-      comboBonus: 0.02, regen: 0, thorns: 0, goldMul: 1 + 0.05 * tl.luck, parryWin: 0.7, parryHeal: 0,
+      comboBonus: 0.03, regen: 0, thorns: 0, goldMul: 1 + 0.05 * tl.luck, guardPow: 0.5, parryHeal: 0, mp: 1, maxMp: 1,
       stormBonus: 0, fireBurn: 1, sharpen: 0,
-      hp: 1, atkT: 0.5, swing: 0, flash: 0, dead: false, maxHp: 1, atk: 1, atkInt: 1,
+      hp: 1, swing: 0, flash: 0, dead: false, maxHp: 1, atk: 1,
     };
-    recalc(h); h.hp = h.maxHp; return h;
+    recalc(h); h.hp = h.maxHp; h.mp = h.maxMp; return h;
   }
   function recalc(h) {
     h.maxHp = Math.round((h.baseHp + 12 * (h.lvl - 1)) * h.hpMul);
     h.atk = (h.baseAtk + 1.8 * (h.lvl - 1)) * h.dmgMul * (1 + h.sharpen);
-    h.atkInt = 0.85 / h.spdMul;
+    h.maxMp = 30 + 2 * (h.lvl - 1);
   }
   function applyEffect(e, noPick) {
     const h = G.hero, old = h.maxHp;
@@ -228,13 +228,16 @@
     const r = pick(free); G.relics.push(r.id); applyEffect(r, true); return r;
   }
   function addCoins(n) { save.coins += n; G.runCoins += n; dirty = true; }
-  const comboMul = () => 1 + Math.min(G.combo, 60) * G.hero.comboBonus;
+  const comboMul = () => 1 + Math.min(G.combo, 20) * G.hero.comboBonus;
+  const extraChance = () => Math.min(0.4, (G.hero.spdMul - 1) * 0.45);
+  const skillCost = i => Math.max(1, Math.round(SKILLS[i].cost * (1 - G.hero.cdr)));
+  function gainMp(n) { const h = G.hero; h.mp = Math.min(h.maxMp, h.mp + n); }
 
   function gainXp(n) {
     const h = G.hero; h.xp += n;
     while (h.xp >= h.need) {
       h.xp -= h.need; h.lvl++; h.need = xpNeed(h.lvl);
-      const old = h.maxHp; recalc(h); h.hp = Math.min(h.maxHp, h.hp + (h.maxHp - old) + h.maxHp * 0.2);
+      const old = h.maxHp; recalc(h); h.hp = Math.min(h.maxHp, h.hp + (h.maxHp - old) + h.maxHp * 0.2); h.mp = Math.min(h.maxMp, h.mp + 6);
       G.pendingLevels++; sfx('level');
       float(HEROX, HEROY - 125 * U, '¡NIVEL ' + h.lvl + '!', '#ffd45e', 1.4);
     }
@@ -334,8 +337,8 @@
   /* ====================== flujo de la partida ====================== */
   function startRun() {
     G.hero = newHero(); G.zone = 1; G.stage = 1; G.enemies = []; G.fx = []; G.floats = []; G.particles = []; G.timers = [];
-    G.combo = 0; G.comboT = 0; G.kills = 0; G.runCoins = 0; G.pendingLevels = 0; G.relics = []; G.picks = {};
-    G.cd = [0, 0, 0]; G.victory = false; G.dying = false; G.chosen = -1; G.returnModal = null;
+    G.combo = 0; G.turn = 'none'; G.sel = null; G.guard = false; G.kills = 0; G.runCoins = 0; G.pendingLevels = 0; G.relics = []; G.picks = {};
+    G.victory = false; G.dying = false; G.chosen = -1; G.returnModal = null;
     genRoutes(); G.mode = 'choose'; banner(); renderMap(); recomputeFreeze();
   }
   function chooseNode(i) {
@@ -350,7 +353,7 @@
     else showTesoro();
   }
   function advanceStage() {
-    G.mode = 'choose'; G.chosen = -1;
+    G.mode = 'choose'; G.chosen = -1; G.turn = 'none'; gainMp(Math.round(G.hero.maxMp * 0.3));
     if (G.stage >= STAGES) {
       G.zone++; G.stage = 1; genRoutes();
       healHero(G.hero.maxHp * 0.5);
@@ -372,7 +375,7 @@
     const n = (G.zone - 1) * STAGES + (G.stage - 1);                  // avance total en etapas
     const hs = 1.8 * Math.pow(1.16, n) * (1 + n * 0.05), as = 0.8 * Math.pow(1.105, n) * (1 + n * 0.03);
     return {
-      type, zone: G.zone, maxHp: b.hp * hs, hp: b.hp * hs, atk: b.atk * as, int: b.int, cd: rnd(0.8, 1.8) + 0.8,
+      type, zone: G.zone, maxHp: b.hp * hs, hp: b.hp * hs, atk: b.atk * as * 0.48, int: b.int, cd: rnd(0.8, 1.8) + 0.8,
       xp: b.xp * 1.6 * (1 + n * 0.12),
       coin: Math.round(b.coin * (1 + n * 0.1) * G.hero.goldMul),
       h: b.h, w: b.w, heavy: b.heavy, n: 0, tele: 0, teleMax: 0, stun: 0, flash: 0, x: SW * 1.2, y: GY, tx: SW * 0.7,
@@ -382,10 +385,13 @@
   function startFight(type, forced) {
     G.mode = 'fight'; G.fightType = type; G.victory = false;
     G.enemies = (forced || compose(type)).map((t, i) => { const e = mkEnemy(t); e.x = SW * 1.1 + i * 70 * U; return e; });
-    G.hero.atkT = 0.7; banner(); syncMapState();
+    G.fightId++; G.turn = 'intro'; G.sel = null; G.guard = false; G.combo = 0; G.turnNo = 0;
+    banner(); syncMapState();
+    const fid = G.fightId;
+    later(type === 'boss' ? 1.5 : 1.0, () => { if (fid === G.fightId && !G.dying && G.mode === 'fight') startPlayerTurn(true); });
   }
   function endFight() {
-    const h = G.hero; healHero(h.maxHp * 0.08);
+    const h = G.hero; healHero(h.maxHp * 0.08); G.turn = 'none'; G.sel = null; G.guard = false;
     persist();
     if (G.fightType === 'boss') {
       const c = Math.round(300 * (1 + (G.zone - 1) * 0.6) * h.goldMul); addCoins(c);
@@ -456,7 +462,7 @@
     showModal({
       title: 'Fogata', body: '<p>Las brasas crepitan. Es un buen lugar para recuperar el aliento.</p>',
       buttons: [
-        { label: 'Descansar', sub: 'Recuperas 40% de tu vida', fn: () => { healHero(G.hero.maxHp * 0.4); advanceStage(); } },
+        { label: 'Descansar', sub: 'Recuperas 40% de vida y todo tu MP', fn: () => { healHero(G.hero.maxHp * 0.4); G.hero.mp = G.hero.maxMp; advanceStage(); } },
         { label: 'Afilar el arma', sub: '+10% de daño en esta partida', fn: () => { applyEffect({ id: 'forja', fn: h => { h.sharpen += 0.1; } }, true); float(HEROX, HEROY - 110 * U, '+10% daño', '#ffb067', 1.1); advanceStage(); } },
       ],
     });
@@ -483,8 +489,8 @@
     const b = save.best;
     showModal({
       title: 'Sendero del Errante', cls: 'modal-title',
-      body: '<p>Elige tu camino. El héroe pelea solo: tú lo ayudas con toques.</p>' +
-        '<p>Toca a los enemigos para golpear. Si uno brilla en rojo, tócalo para parar su golpe fuerte.</p>' +
+      body: '<p>Elige tu camino y pelea por turnos: en tu turno atacas, te defiendes o usas una habilidad. Luego responden los enemigos.</p>' +
+        '<p>Toca un enemigo para elegirlo como objetivo. Si uno brilla en rojo, prepara un golpe fuerte: ¡defiéndete!</p>' +
         '<p style="color:#8ea1ae;font-size:13px">Récord: Zona ' + b.zone + ', etapa ' + b.stage + '</p>',
       buttons: [{ label: 'Comenzar', cls: 'go', fn: startRun }],
     });
@@ -513,14 +519,21 @@
   const TALENTS = [
     { id: 'hp', n: 'Vitalidad', d: '+8% de vida máxima por nivel' },
     { id: 'dmg', n: 'Fuerza', d: '+6% de daño por nivel' },
-    { id: 'spd', n: 'Agilidad', d: '+4% de velocidad de ataque por nivel' },
+    { id: 'spd', n: 'Agilidad', d: '+4% de velocidad por nivel (más opciones de turno extra)' },
     { id: 'luck', n: 'Suerte', d: '+2% crítico y +5% monedas por nivel' },
   ];
   const talentCost = l => Math.round(90 * Math.pow(1.5, l));
   const SHOP = [
     { id: 'potion', n: 'Poción curativa', d: 'Cura 40% de tu vida. Se usa desde Inventario.', cost: 120 },
-    { id: 'elixir', n: 'Elixir de enfoque', d: 'Recarga al instante tus 3 habilidades.', cost: 220 },
+    { id: 'elixir', n: 'Elixir de enfoque', d: 'Restaura todo tu MP.', cost: 220 },
   ];
+  const itemOk = () => G.mode === 'choose' || (G.mode === 'fight' && G.turn === 'player' && !G.dying);
+  function useItem(kind) {
+    const inFight = G.mode === 'fight';
+    if (kind === 'potion') { save.potions--; healHero(G.hero.maxHp * 0.4); } else { save.elixirs--; G.hero.mp = G.hero.maxMp; float(HEROX, HEROY - 100 * U, 'MP al máximo', '#6fb6ff', 1); }
+    dirty = true; sfx('heal');
+    if (inFight) { sheet.hidden = true; G.panelOpen = false; recomputeFreeze(); endPlayerAction(0.7); }
+  }
   function openPanel(tab) {
     if (G.modalOpen) closeModal();
     panelTab = tab; G.panelOpen = true; recomputeFreeze(); renderPanel(); sheet.hidden = false; sfx('click');
@@ -530,13 +543,13 @@
     if ((G.mode === 'dead' || G.mode === 'title') && G.returnModal) G.returnModal();
   }
   function statRows() {
-    const h = G.hero, s = 1 / h.atkInt;
+    const h = G.hero;
     return [
       ['Nivel', h.lvl + ' (' + fmt(h.xp) + ' / ' + fmt(h.need) + ' EXP)'],
-      ['Vida máxima', fmt(h.maxHp)], ['Daño por golpe', fmt(h.atk)], ['Velocidad de ataque', s.toFixed(2) + ' golpes/s'],
+      ['Vida máxima', fmt(h.maxHp)], ['Maná máximo', fmt(h.maxMp)], ['Daño por golpe', fmt(h.atk)], ['Turno extra', Math.round(extraChance() * 100) + '%'],
       ['Probabilidad de crítico', Math.round(h.crit * 100) + '%'], ['Daño crítico', 'x' + h.critMul.toFixed(1)],
       ['Armadura', Math.round(h.armor * 100) + '%'], ['Robo de vida', Math.round(h.steal * 100) + '%'],
-      ['Bono por combo', '+' + Math.round(h.comboBonus * 100) + '% por punto'], ['Monedas', '+' + Math.round((h.goldMul - 1) * 100) + '%'],
+      ['Bono de racha', '+' + Math.round(h.comboBonus * 100) + '% por punto'], ['Monedas', '+' + Math.round((h.goldMul - 1) * 100) + '%'],
     ];
   }
   function renderPanel() {
@@ -549,8 +562,8 @@
     } else if (panelTab === 'inv') {
       sheetTitle.textContent = 'Inventario';
       html += '<div class="sub">Consumibles</div>';
-      html += '<div class="row"><div class="info"><b>Poción curativa</b><small>Tienes ' + save.potions + ' · cura 40%</small></div><button class="btn" data-act="potion"' + (save.potions > 0 && G.hero && G.hero.hp < G.hero.maxHp && G.mode !== 'dead' && G.mode !== 'title' ? '' : ' disabled') + '>Usar</button></div>';
-      html += '<div class="row"><div class="info"><b>Elixir de enfoque</b><small>Tienes ' + save.elixirs + ' · recarga habilidades</small></div><button class="btn" data-act="elixir"' + (save.elixirs > 0 && (G.mode === 'fight' || G.mode === 'choose') ? '' : ' disabled') + '>Usar</button></div>';
+      html += '<div class="row"><div class="info"><b>Poción curativa</b><small>Tienes ' + save.potions + ' · cura 40%</small></div><button class="btn" data-act="potion"' + (save.potions > 0 && G.hero && G.hero.hp < G.hero.maxHp && itemOk() ? '' : ' disabled') + '>Usar</button></div>';
+      html += '<div class="row"><div class="info"><b>Elixir de enfoque</b><small>Tienes ' + save.elixirs + ' · restaura todo el MP</small></div><button class="btn" data-act="elixir"' + (save.elixirs > 0 && G.hero && G.hero.mp < G.hero.maxMp && itemOk() ? '' : ' disabled') + '>Usar</button></div>';
       html += '<div class="sub">Reliquias</div>';
       html += G.relics.length ? G.relics.map(id => { const r = RELICS.find(x => x.id === id); return '<div class="row"><div class="info"><b>' + r.n + '</b><small>' + r.d + '</small></div></div>'; }).join('') : '<div class="empty">Aún no tienes reliquias. Las sueltan los élites y los tesoros.</div>';
       html += '<div class="sub">Mejoras de esta partida</div>';
@@ -577,8 +590,8 @@
     if (act === 'sound') { save.sound = !save.sound; dirty = true; sfx('click'); }
     else if (act === 'talent') { const l = save.talents[id], c = talentCost(l); if (save.coins >= c) { save.coins -= c; save.talents[id]++; dirty = true; sfx('coin'); } }
     else if (act === 'buy') { const it = SHOP.find(x => x.id === id); if (save.coins >= it.cost) { save.coins -= it.cost; if (id === 'potion') save.potions++; else save.elixirs++; dirty = true; sfx('coin'); } }
-    else if (act === 'potion') { if (save.potions > 0) { save.potions--; healHero(G.hero.maxHp * 0.4); dirty = true; sfx('heal'); } }
-    else if (act === 'elixir') { if (save.elixirs > 0) { save.elixirs--; G.cd = [0, 0, 0]; dirty = true; sfx('heal'); } }
+    else if (act === 'potion') { if (save.potions > 0 && itemOk()) { useItem('potion'); return; } }
+    else if (act === 'elixir') { if (save.elixirs > 0 && itemOk()) { useItem('elixir'); return; } }
     else if (act === 'giveup') { sheet.hidden = true; G.panelOpen = false; recomputeFreeze(); G.hero.hp = 0; die(); return; }
     renderPanel();
   });
@@ -596,87 +609,132 @@
   function dmgEnemy(e, amount, o) {
     if (e.dead) return;
     o = o || {}; const h = G.hero;
-    e.hp -= amount; e.flash = 0.12;
+    e.hp -= amount; e.flash = 0.14;
     float(e.x, e.y - e.h * U * 0.95, fmt(amount), o.crit ? '#ffd34d' : '#ffffff', o.crit ? 1.45 : 1);
     if (h.steal > 0) { h.hp = Math.min(h.maxHp, h.hp + amount * h.steal); }
     if (e.hp <= 0) killEnemy(e);
   }
-  function dot(e, amt, col, dt) {
+  function dotHit(e, amt, col) {
     if (e.dead) return;
-    e.hp -= amt; e.dotAcc += amt; e.dotT -= dt;
-    if (e.dotT <= 0) { float(e.x, e.y - e.h * U * 0.8, fmt(e.dotAcc), col, 0.8); e.dotAcc = 0; e.dotT = 0.6; }
+    e.hp -= amt; e.flash = 0.1; float(e.x, e.y - e.h * U * 0.85, fmt(amt), col, 0.85); burst(e.x, e.y - e.h * U * 0.5, col, 4, 80, 0.4, 2.4 * U);
     if (e.hp <= 0) killEnemy(e);
   }
   function killEnemy(e) {
     e.dead = true; e.fade = 0.35; e.tele = 0;
+    if (G.sel === e) G.sel = null;
     G.kills++; addCoins(e.coin); gainXp(e.xp); sfx('kill');
     burst(e.x, e.y - e.h * U * 0.5, '#ffd45e', 10, 150, 0.6, 3.5 * U);
     float(e.x + 10 * U, e.y - e.h * U * 1.1, '+' + e.coin, '#ffd45e', 0.85);
     if (e.type === 'boss' || e.type === 'ogre') { shake(10); G.hitstop = 0.12; }
   }
-  function heroStrike(e, mult, isTap) {
+  function heroStrike(e, mult) {
     const h = G.hero; let d = h.atk * mult * comboMul() * rnd(0.92, 1.08), crit = Math.random() < h.crit;
     if (crit) d *= h.critMul;
     dmgEnemy(e, d, { crit });
-    h.swing = isTap ? 0.2 : 0.25;
+    h.swing = 0.25;
     fx({ type: 'slash', x: e.x, y: e.y - e.h * U * 0.55, a: rnd(-0.4, 0.4), max: 0.2, col: crit ? '#ffd34d' : '#dff4ff' });
     burst(e.x, e.y - e.h * U * 0.55, crit ? '#ffd34d' : '#ffffff', crit ? 8 : 4, 110, 0.35, 2.4 * U);
-    sfx(crit ? 'crit' : (isTap ? 'tap' : 'hit'));
+    sfx(crit ? 'crit' : 'hit');
   }
-  function addCombo(n) { G.combo += n; G.comboT = 1.7; }
-  function tapHit(e, px, py) {
-    const h = G.hero; addCombo(1);
-    dmgEnemy(e, h.atk * 0.55 * h.tapMul * comboMul(), {});
-    h.swing = 0.18; burst(px, py, '#9ee8ff', 5, 120, 0.3, 2.2 * U); sfx('tap');
-    fx({ type: 'ring', x: px, y: py, max: 0.2, col: '#9ee8ff', r: 22 * U });
-    for (let i = 0; i < 3; i++) G.cd[i] = Math.max(0, G.cd[i] - 0.25);
-    if (h.poison) e.poison = { t: 4, dps: h.atk * 0.22 };
-    vibrate(8);
-  }
-  function tryParry(e) {
-    if (e.dead || e.tele <= 0) return false;
-    const h = G.hero; e.tele = 0; e.stun = 1.3; e.cd = e.int;
-    dmgEnemy(e, h.atk * 3 * comboMul(), { crit: true });
-    addCombo(3); if (h.parryHeal) healHero(h.maxHp * h.parryHeal);
-    float(HEROX + 30 * U, HEROY - 110 * U, '¡PARADA!', '#ffd45e', 1.4);
-    fx({ type: 'ring', x: e.x, y: e.y - e.h * U * 0.5, max: 0.35, col: '#ffd45e', r: 60 * U });
-    burst(e.x, e.y - e.h * U * 0.5, '#ffd45e', 14, 200, 0.5, 3 * U);
-    h.swing = 0.25; shake(6); G.hitstop = 0.1; sfx('parry'); vibrate(25);
-    return true;
-  }
+  function addCombo(n) { G.combo += n; }
   function enemyHit(e, amount, heavy) {
     const h = G.hero; if (h.dead) return;
     const d = amount * (1 - h.armor) * rnd(0.9, 1.1);
-    h.hp -= d; G.flashHp = 0.2; h.flash = 0.15; e.lunge = 0.25;
-    float(HEROX, HEROY - 95 * U, '-' + fmt(d), '#ff6a5e', heavy ? 1.4 : 1);
-    burst(HEROX, HEROY - 55 * U, '#ff4a3d', heavy ? 10 : 5, 130, 0.4, 2.6 * U);
+    h.hp -= d; G.flashHp = 0.2; h.flash = 0.15; e.lunge = 0.3;
+    float(HEROX, HEROY - 95 * U, '-' + fmt(d), G.guard ? '#9ed0ff' : '#ff6a5e', heavy ? 1.4 : 1);
+    burst(HEROX, HEROY - 55 * U, G.guard ? '#9ed0ff' : '#ff4a3d', heavy ? 10 : 5, 130, 0.4, 2.6 * U);
     shake(heavy ? 9 : 3); sfx('hurt'); vibrate(heavy ? 30 : 12);
     if (h.thorns > 0 && !e.dead) dmgEnemy(e, d * h.thorns, {});
     if (h.hp <= 0) die();
   }
   function die() {
     if (G.dying) return; G.dying = true; const h = G.hero;
-    h.hp = 0; h.dead = true; G.mode = 'dead'; G.combo = 0; save.runs++; sfx('die');
+    h.hp = 0; h.dead = true; G.mode = 'dead'; G.turn = 'none'; G.combo = 0; save.runs++; sfx('die');
     if (G.zone > save.best.zone || (G.zone === save.best.zone && G.stage > save.best.stage)) save.best = { zone: G.zone, stage: G.stage };
     dirty = true; syncMapState();
     later(1.1, showDeath);
   }
 
-  /* ----- habilidades ----- */
-  function skillMax(i) { return SKILLS[i].cd * (1 - G.hero.cdr); }
+  /* ----- turnos ----- */
+  const canAct = () => G.mode === 'fight' && G.turn === 'player' && !G.freeze && !G.dying && !!G.hero && !G.hero.dead && !G.victory;
+  const pickTarget = () => (G.sel && !G.sel.dead && G.sel.x < SW ? G.sel : frontEnemy());
+  function fl(sec, fn) { const fid = G.fightId; later(sec, () => { if (fid !== G.fightId || G.dying || G.mode !== 'fight') return; fn(); }); }
+  function startPlayerTurn(first, extra) {
+    const h = G.hero; G.turnNo++; G.guard = false;
+    if (!first && !extra) { gainMp(3); if (h.regen > 0) healHero(h.maxHp * h.regen); }
+    if (!G.sel || G.sel.dead) G.sel = frontEnemy() || null;
+    for (const e of aliveEnemies()) { e.teleMax = 1; e.tele = (e.stun <= 0 && e.heavy && (e.n + 1) % e.heavy === 0) ? 1 : 0; }
+    if (aliveEnemies().some(e => e.tele > 0)) sfx('warn');
+    G.turn = 'player';
+  }
+  function endPlayerAction(delay) {
+    G.turn = 'busy';
+    fl(delay || 0.7, () => {
+      if (G.victory || !aliveEnemies().length) { G.turn = 'none'; return; }
+      if (Math.random() < extraChance()) { float(HEROX + 20 * U, HEROY - 120 * U, '¡TURNO EXTRA!', '#ffd45e', 1.2); sfx('crit'); startPlayerTurn(false, true); return; }
+      enemyPhase();
+    });
+  }
+  function enemyPhase() {
+    G.turn = 'enemy'; G.guardShown = G.guard;
+    for (const e of aliveEnemies()) {                                  // daño por turno
+      if (e.burn) { dotHit(e, e.burn.dmg, '#ff8a3d'); if (--e.burn.t <= 0) e.burn = null; }
+      if (e.poison && !e.dead) { dotHit(e, e.poison.dmg, '#9be35a'); if (--e.poison.t <= 0) e.poison = null; }
+    }
+    const list = aliveEnemies().filter(e => e.x < SW * 1.0); let t = 0.55;
+    list.forEach(e => { fl(t, () => enemyAct(e)); t += 0.8; });
+    fl(t + 0.15, () => { if (G.victory || G.dying) return; if (!aliveEnemies().length) { G.turn = 'none'; return; } startPlayerTurn(false); });
+  }
+  function enemyAct(e) {
+    const h = G.hero; if (e.dead || h.dead || G.victory) return;
+    if (e.stun > 0) { e.stun--; e.tele = 0; float(e.x, e.y - e.h * U * 0.9, 'ATURDIDO', '#9ed0ff', 0.8); return; }
+    e.n++; e.tele = 0;
+    const heavy = !!(e.heavy && e.n % e.heavy === 0);
+    let amt = e.atk * (heavy ? 2.1 : 1);
+    if (G.guard) amt *= 1 - (heavy ? Math.min(0.95, h.guardPow + 0.25) : h.guardPow);
+    enemyHit(e, amt, heavy);
+    if (heavy) G.combo = 0;
+    if (G.guard && heavy && !e.dead && !h.dead) {                        // contraataque al defender
+      fl(0.3, () => {
+        if (e.dead) return;
+        let d = h.atk * 1.5 * comboMul(), crit = Math.random() < h.crit; if (crit) d *= h.critMul;
+        dmgEnemy(e, d, { crit }); if (h.parryHeal) healHero(h.maxHp * h.parryHeal);
+        float(HEROX + 30 * U, HEROY - 110 * U, '¡CONTRAATAQUE!', '#ffd45e', 1.2);
+        fx({ type: 'ring', x: e.x, y: e.y - e.h * U * 0.5, max: 0.35, col: '#ffd45e', r: 50 * U });
+        h.swing = 0.25; sfx('parry');
+      });
+    }
+  }
+
+  /* ----- acciones del jugador ----- */
+  function actAttack() {
+    if (!canAct()) return; const e = pickTarget(); if (!e) return; const h = G.hero;
+    addCombo(1); gainMp(2); heroStrike(e, h.tapMul);
+    if (h.poison && !e.dead) e.poison = { t: 3, dmg: h.atk * 0.25 };
+    vibrate(8); endPlayerAction(0.75);
+  }
+  function actDefend() {
+    if (!canAct()) return; const h = G.hero;
+    G.guard = true; gainMp(4); addCombo(1);
+    float(HEROX + 10 * U, HEROY - 120 * U, '¡EN GUARDIA!', '#9ed0ff', 1.15);
+    fx({ type: 'ring', x: HEROX, y: HEROY - 45 * U, max: 0.4, col: '#6fb6ff', r: 55 * U });
+    sfx('click'); endPlayerAction(0.6);
+  }
   function useSkill(i) {
-    if (G.freeze || G.mode === 'dead' || G.mode === 'title') return;
-    if (G.cd[i] > 0) { return; }
-    const h = G.hero, en = aliveEnemies().filter(e => e.x < SW * 1.0), id = SKILLS[i].id;
-    if (id !== 'heal' && (G.mode !== 'fight' || !en.length)) return;
+    const h = G.hero, id = SKILLS[i].id, cost = skillCost(i);
+    const outFight = G.mode === 'choose' && !G.freeze && id === 'heal';
+    if (!canAct() && !outFight) return;
+    if (h.mp < cost) { float(HEROX + 10 * U, HEROY - 120 * U, 'SIN MP', '#6fb6ff', 1); return; }
+    const en = aliveEnemies().filter(e => e.x < SW * 1.0);
     if (id === 'heal' && h.hp >= h.maxHp) return;
-    G.cd[i] = G.cdMax[i] = skillMax(i); addCombo(2);
+    if (id !== 'heal' && !en.length) return;
+    h.mp -= cost; addCombo(1); let dur = 0.9;
     if (id === 'fire') {
       sfx('fire'); shake(7); fx({ type: 'fire', x: HEROX, max: 0.7 });
       en.forEach(e => {
         let d = h.atk * 2.4 * comboMul() * rnd(0.95, 1.1), crit = Math.random() < h.crit; if (crit) d *= h.critMul;
         dmgEnemy(e, d, { crit });
-        e.burn = { t: 3 * h.fireBurn, dps: h.atk * 0.28 };
+        if (!e.dead) e.burn = { t: Math.round(3 * h.fireBurn), dmg: h.atk * 0.3 };
         burst(e.x, e.y - e.h * U * 0.5, '#ff8a3d', 10, 160, 0.5, 3.4 * U);
       });
       h.swing = 0.25;
@@ -684,28 +742,20 @@
       sfx('heal'); healHero(h.maxHp * 0.3);
       fx({ type: 'ring', x: HEROX, y: HEROY - 45 * U, max: 0.5, col: '#6ef28f', r: 70 * U });
     } else {
-      sfx('storm'); const strikes = 6 + h.stormBonus;
+      sfx('storm'); const strikes = 6 + h.stormBonus; dur = strikes * 0.11 + 0.6;
       for (let k = 0; k < strikes; k++) later(k * 0.11, () => {
         const al = aliveEnemies().filter(e => e.x < SW * 1.0); if (!al.length) return;
         const e = pick(al); let d = h.atk * 1.5 * comboMul() * rnd(0.9, 1.1), crit = Math.random() < h.crit; if (crit) d *= h.critMul;
         const pts = []; let px = e.x, py = 0; pts.push([px, py]);
         const ty = e.y - e.h * U * 0.5;
-        for (let s = 1; s < 6; s++) { py = ty * s / 6; pts.push([e.x + rnd(-14, 14) * U, py]); } pts.push([e.x, ty]);
+        for (let s2 = 1; s2 < 6; s2++) { py = ty * s2 / 6; pts.push([e.x + rnd(-14, 14) * U, py]); } pts.push([e.x, ty]);
         fx({ type: 'bolt', pts, max: 0.28 });
-        dmgEnemy(e, d, { crit }); e.stun = Math.max(e.stun, 0.5); shake(3);
+        dmgEnemy(e, d, { crit }); if (e.type !== 'boss' && !e.dead) e.stun = 1; shake(3);
         burst(e.x, ty, '#9ed0ff', 7, 150, 0.4, 3 * U);
       });
     }
     vibrate(15);
-  }
-  function quickAttack() {
-    if (G.freeze || G.mode !== 'fight') return;
-    const t = aliveEnemies().find(e => e.tele > 0);
-    if (t) { tryParry(t); return; }
-    const e = frontEnemy(); if (!e) return;
-    addCombo(1); heroStrike(e, 0.8, true);
-    for (let i = 0; i < 3; i++) G.cd[i] = Math.max(0, G.cd[i] - 0.2);
-    vibrate(6);
+    if (G.mode === 'fight') endPlayerAction(dur);
   }
   function sceneTap(x, y) {
     if (G.mode !== 'fight') return;
@@ -716,7 +766,7 @@
       if (d < r && d < bd) { best = e; bd = d; }
     }
     if (!best) return;
-    if (best.tele > 0) tryParry(best); else tapHit(best, x, y);
+    if (G.sel === best && canAct()) actAttack(); else { G.sel = best; sfx('click'); }
   }
 
   /* ====================== actualización ====================== */
@@ -732,9 +782,6 @@
     // temporizadores
     for (let i = G.timers.length - 1; i >= 0; i--) { const tm = G.timers[i]; tm.t -= dt; if (tm.t <= 0) { G.timers.splice(i, 1); tm.fn(); } }
     if (idle) { ambient(dt); return; }
-    // habilidades y combo
-    for (let i = 0; i < 3; i++) if (G.cd[i] > 0) G.cd[i] = Math.max(0, G.cd[i] - dt);
-    if (G.comboT > 0) { G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
     if (h.swing > 0) h.swing = Math.max(0, h.swing - dt);
     if (h.flash > 0) h.flash -= dt;
     if (G.flashHp > 0) G.flashHp -= dt;
@@ -774,40 +821,20 @@
   }
 
   function fightUpdate(dt) {
-    const h = G.hero;
     layoutEnemies(dt);
-    if (h.regen > 0 && !h.dead) h.hp = Math.min(h.maxHp, h.hp + h.maxHp * h.regen * dt);
-    // ataque automático del héroe
-    h.atkT -= dt;
-    const tgt = frontEnemy();
-    if (tgt && h.atkT <= 0 && !h.dead) { heroStrike(tgt, 1, false); h.atkT = h.atkInt; }
-    // enemigos
     for (const e of G.enemies) {
       if (e.dead) { e.fade -= dt; continue; }
       if (e.flash > 0) e.flash -= dt;
       if (e.lunge > 0) e.lunge -= dt;
-      if (e.burn) { e.burn.t -= dt; dot(e, e.burn.dps * dt, '#ff8a3d', dt); if (e.burn.t <= 0) e.burn = null; }
-      if (e.poison && !e.dead) { e.poison.t -= dt; dot(e, e.poison.dps * dt, '#9be35a', dt); if (e.poison.t <= 0) e.poison = null; }
-      if (e.dead) continue;
       if (e.type === 'boss' && !e.summoned && e.hp < e.maxHp * 0.5) {
         e.summoned = true; float(e.x, e.y - e.h * U, '¡REFUERZOS!', '#ff7a7a', 1.2); shake(6);
         ['goblin', 'goblin'].forEach((t, i) => { const n = mkEnemy(t); n.x = SW * 1.1 + i * 60 * U; G.enemies.push(n); });
       }
-      if (e.x > SW * 0.99) continue;
-      if (e.stun > 0) { e.stun -= dt; continue; }
-      if (e.tele > 0) { e.tele -= dt; if (e.tele <= 0) { enemyHit(e, e.atk * 2.1, true); e.cd = e.int; } continue; }
-      if (h.dead) continue;
-      e.cd -= dt;
-      if (e.cd <= 0) {
-        e.n++;
-        if (e.heavy && e.n % e.heavy === 0) { e.tele = e.teleMax = h.parryWin; sfx('warn'); }
-        else { enemyHit(e, e.atk, false); e.cd = e.int * rnd(0.9, 1.15); }
-      }
     }
     G.enemies = G.enemies.filter(e => !(e.dead && e.fade <= 0));
     if (!G.victory && !G.dying && aliveEnemies().length === 0) {
-      G.victory = true; float(SW * 0.5, GY - 70 * U, '¡VICTORIA!', '#ffd45e', 1.6);
-      later(0.9, () => { if (!G.dying) endFight(); });
+      G.victory = true; G.turn = 'none'; float(SW * 0.5, GY - 70 * U, '¡VICTORIA!', '#ffd45e', 1.6);
+      const fid = G.fightId; later(0.9, () => { if (!G.dying && fid === G.fightId) endFight(); });
     }
   }
 
@@ -841,13 +868,13 @@
       }
     }
   }
-  function drawParticlesLo() {
+  function drawParticlesLo(noFlies) {
     for (const q of G.particles) {
       const a = q.life / q.max, sz = Math.max(1, Math.round(q.size / P * (a > 0.5 ? 1 : 0.6)));
       lctx.fillStyle = q.col; lctx.fillRect(Math.round(q.x / P), Math.round(q.y / P), sz, sz);
     }
     const z = Art.zoneInfo(G.zone), gyL = GY / P;
-    for (let i = 0; i < G.fireflies.length; i++) {
+    for (let i = 0; !noFlies && i < G.fireflies.length; i++) {
       const f = G.fireflies[i], tw = Math.sin(f.ph * 2.2); if (tw < -0.1) continue;
       const x = Math.round(f.x * LW), y = Math.round(f.y * gyL), col = z.glow[i % 3];
       lctx.fillStyle = col; lctx.fillRect(x, y, 1, 1);
@@ -858,18 +885,62 @@
     for (const e of G.enemies) {
       if (e.dead || e.x > SW + 10) continue;
       const bw = Math.round(Math.max(34, e.w * 0.8) * U / P) * P, bh = P * 2, x = Math.round(e.x - bw / 2), y = Math.round(e.y - e.h * U - 12 * U);
+      if (e.type !== 'boss') {
       ctx.fillStyle = '#090c12'; ctx.fillRect(x - P, y - P, bw + P * 2, bh + P * 2);
       ctx.fillStyle = '#3a1210'; ctx.fillRect(x, y, bw, bh);
       const fw = Math.round(bw * Math.max(0, e.hp / e.maxHp) / P) * P;
       ctx.fillStyle = e.type === 'boss' ? '#b04cff' : e.type === 'ogre' ? '#f07a30' : '#e8453c'; ctx.fillRect(x, y, fw, bh);
       ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(x, y, fw, P);
+      }
       if (e.tele > 0) {
-        const pr = e.tele / e.teleMax, cx = e.x, cy = e.y - e.h * U * 0.5, Rr = Math.round((e.h * 0.5 + 18) * U * (0.45 + 0.55 * pr) / P) * P;
+        const pr = 0.6 + 0.4 * (0.5 + 0.5 * Math.sin(G.t * 8)), cx = e.x, cy = e.y - e.h * U * 0.5, Rr = Math.round((e.h * 0.5 + 18) * U * (0.45 + 0.55 * pr) / P) * P;
         ctx.save(); ctx.strokeStyle = '#ffdd55'; ctx.lineWidth = P * 2; ctx.strokeRect(Math.round(cx - Rr), Math.round(cy - Rr), Rr * 2, Rr * 2);
         ctx.strokeStyle = '#ff3b30'; ctx.lineWidth = P; ctx.strokeRect(Math.round(cx - Rr - P * 2), Math.round(cy - Rr - P * 2), Rr * 2 + P * 4, Rr * 2 + P * 4);
         ctx.fillStyle = '#ff3b30'; ctx.font = '900 ' + (22 * U) + 'px ' + FONT; ctx.textAlign = 'center'; ctx.fillText('!', cx, y - 8 * U); ctx.restore();
       }
     }
+  }
+  function drawGuard() {
+    if (G.mode !== 'fight' || !G.guard || !G.hero) return;
+    const cx = HEROX + 2 * P, cy = HEROY - 46 * U, rx = 30 * U, ry = 46 * U, n = 44, bl = (G.t * 6) | 0;
+    for (let i = 0; i < n; i++) {
+      const a = i / n * 6.2832, x = Math.round((cx + Math.cos(a) * rx) / P) * P, y = Math.round((cy + Math.sin(a) * ry) / P) * P;
+      ctx.fillStyle = (i + bl) % 4 === 0 ? '#ffffff' : '#6fb6ff'; ctx.globalAlpha = 0.85; ctx.fillRect(x, y, P, P);
+    }
+    ctx.globalAlpha = 0.12; ctx.fillStyle = '#6fb6ff'; ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, 6.2832); ctx.fill(); ctx.globalAlpha = 1;
+  }
+  function drawMarker() {
+    if (G.mode !== 'fight' || G.turn !== 'player') return;
+    const al = aliveEnemies().filter(e => e.x < SW); if (al.length < 2 || !G.sel || G.sel.dead) return;
+    const e = G.sel, bob = Math.round(Math.sin(G.t * 6) * 2) * P;
+    const x = Math.round(e.x / P) * P, y = Math.max(P * 8, Math.round((e.y - e.h * U - 30 * U) / P) * P + bob);
+    for (let r = 0; r < 5; r++) { ctx.fillStyle = '#090c12'; ctx.fillRect(x - (4 - r) * P - P, y + r * P - P, (4 - r) * 2 * P + P * 3, P * 3); }
+    for (let r = 0; r < 5; r++) { ctx.fillStyle = r < 2 ? '#fff0a8' : '#e6b84c'; ctx.fillRect(x - (4 - r) * P, y + r * P, (4 - r) * 2 * P + P, P); }
+  }
+  function drawBossBar() {
+    const e = G.enemies.find(q => q.type === 'boss' && !q.dead); if (!e) return;
+    const ratio = clamp(e.hp / e.maxHp, 0, 1);
+    e.trail = e.trail == null ? ratio : (e.trail > ratio ? Math.max(ratio, e.trail - 0.012) : ratio);
+    const w = Math.round(SW * 0.78 / P) * P, h = P * 8, x = Math.round((SW - w) / 2 / P) * P, y = P * 24;
+    const GO = '#e6b84c', GD = '#8a6d2a';
+    ctx.fillStyle = '#090c12'; ctx.fillRect(x - P * 4, y - P * 3, w + P * 8, h + P * 6);
+    ctx.fillStyle = GO; ctx.fillRect(x - P * 3, y - P * 2, w + P * 6, P); ctx.fillRect(x - P * 3, y + h + P, w + P * 6, P);
+    ctx.fillRect(x - P * 3, y - P * 2, P, h + P * 4); ctx.fillRect(x + w + P * 2, y - P * 2, P, h + P * 4);
+    ctx.fillStyle = GD; ctx.fillRect(x - P * 2, y - P, w + P * 4, P); ctx.fillRect(x - P * 2, y + h, w + P * 4, P);
+    for (const sd of [-1, 1]) {                                   // adornos de las puntas
+      const ex = sd < 0 ? x - P * 4 : x + w + P * 3;
+      ctx.fillStyle = GO; ctx.fillRect(ex - P * 2, y + h / 2 - P, P * 3, P * 2); ctx.fillRect(ex - sd * P, y + h / 2 - P * 3, P * 2, P * 6);
+      ctx.fillStyle = '#ffe9a0'; ctx.fillRect(ex - sd * P, y + h / 2 - P, P, P);
+    }
+    ctx.fillStyle = '#2a0d0e'; ctx.fillRect(x, y, w, h);
+    const fw = Math.round(w * ratio / P) * P, tw = Math.round(w * e.trail / P) * P;
+    ctx.fillStyle = '#ffd45e'; ctx.fillRect(x + fw, y, Math.max(0, tw - fw), h);
+    ctx.fillStyle = '#d6382f'; ctx.fillRect(x, y, fw, h);
+    ctx.fillStyle = '#ff8a3d'; ctx.fillRect(x, y + P * 2, fw, P * 3);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(x, y, fw, P);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)'; for (let sx = x + P * 8; sx < x + w; sx += P * 8) ctx.fillRect(sx, y, P, h);
+    ctx.textAlign = 'center'; ctx.font = '900 ' + (13 * U) + 'px ' + FONT; ctx.lineWidth = 4 * U; ctx.strokeStyle = '#090c12'; ctx.lineJoin = 'miter';
+    const nm = Art.bossName(G.zone).toUpperCase(); ctx.strokeText(nm, SW / 2, y + h / 2 + 5 * U); ctx.fillStyle = '#ffe9a0'; ctx.fillText(nm, SW / 2, y + h / 2 + 5 * U);
   }
   function drawFloats() {
     ctx.textAlign = 'center'; ctx.lineJoin = 'miter';
@@ -883,23 +954,24 @@
   }
   function render() {
     lctx.setTransform(1, 0, 0, 1, 0, 0);
-    Art.drawBackground(lctx, G.zone, G.scroll / P, G.t);
+    const arena = G.mode === 'fight' && G.fightType === 'boss' && Art.hasArena(G.zone);
+    Art.drawBackground(lctx, G.zone, G.scroll / P, G.t, arena);
     const h = G.hero, walking = G.mode === 'choose' || G.mode === 'walk' || G.mode === 'title';
     const items = [{ y: HEROY, f: () => Art.drawHero(lctx, { x: HEROX / P, y: HEROY / P, t: G.t, walking, swing: h.swing / 0.25, dead: h.dead, flash: h.flash }) }];
     G.enemies.forEach(e => items.push({ y: e.y, f: () => Art.drawEnemy(lctx, e, e.x / P, e.y / P, G.t) }));
     items.sort((a, b) => a.y - b.y).forEach(it => it.f());
-    drawFxLo(); drawParticlesLo();
+    drawFxLo(); drawParticlesLo(arena);
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.imageSmoothingEnabled = false;
     ctx.save();
     if (G.shake > 0) ctx.translate(Math.round(rnd(-G.shake, G.shake) * 0.5 / P) * P, Math.round(rnd(-G.shake, G.shake) * 0.5 / P) * P);
     ctx.drawImage(lo, 0, 0, LW * P, LH * P);
-    drawBars(); drawFloats();
+    drawGuard(); drawBars(); drawBossBar(); drawMarker(); drawFloats();
     ctx.restore();
     if (G.flashHp > 0) { ctx.fillStyle = 'rgba(255,40,30,' + (G.flashHp * 0.9) + ')'; ctx.fillRect(0, 0, SW, SH); }
   }
 
   /* ====================== HUD ====================== */
-  const el = { hpfill: $('#hpfill'), hptext: $('#hptext'), hpbar: $('#hpbar'), xpfill: $('#xpfill'), coinn: $('#coinn'), combo: $('#combo'), combon: $('#combon'), atksub: $('#atksub'), sk: [$('#sk0'), $('#sk1'), $('#sk2')] };
+  const el = { mpfill: $('#mpfill'), mptext: $('#mptext'), def: $('#def'), atkb: $('#atk'), turn: $('#turnbadge'), hpfill: $('#hpfill'), hptext: $('#hptext'), hpbar: $('#hpbar'), xpfill: $('#xpfill'), coinn: $('#coinn'), combo: $('#combo'), combon: $('#combon'), atksub: $('#atksub'), sk: [$('#sk0'), $('#sk1'), $('#sk2')] };
   const cache = {};
   function setText(k, node, v) { if (cache[k] !== v) { cache[k] = v; node.textContent = v; } }
   function hud() {
@@ -910,13 +982,20 @@
     el.xpfill.style.width = clamp(h.xp / h.need * 100, 0, 100) + '%';
     setText('coin', el.coinn, fmt(G.coinShow));
     setText('combo', el.combon, 'x' + G.combo); el.combo.classList.toggle('hot', G.combo >= 10);
-    const tele = G.mode === 'fight' && G.enemies.some(e => !e.dead && e.tele > 0);
-    setText('atk', el.atksub, tele ? '¡PARA EL GOLPE!' : '¡Toca para golpear!');
+    setText('mp', el.mptext, 'MP: ' + fmt(h.mp) + ' / ' + fmt(h.maxMp));
+    el.mpfill.style.width = clamp(h.mp / h.maxMp * 100, 0, 100) + '%';
+    const fight = G.mode === 'fight', mine = fight && G.turn === 'player' && !G.freeze;
+    const tele = mine && G.enemies.some(e => !e.dead && e.tele > 0);
+    setText('atk', el.atksub, tele ? '+2 MP · ¡cuidado!' : '+2 MP');
+    el.atkb.classList.toggle('off', fight && !mine); el.def.classList.toggle('off', fight && !mine);
+    el.def.classList.toggle('alert', tele && G.turn === 'player');
+    el.turn.hidden = !fight || G.turn === 'none';
+    setText('turn', el.turn, G.turn === 'player' ? 'TU TURNO' : G.turn === 'intro' ? '¡A LUCHAR!' : G.turn === 'enemy' ? 'TURNO ENEMIGO' : '...');
+    el.turn.className = G.turn === 'player' ? 'mine' : G.turn === 'enemy' ? 'foe' : '';
     for (let i = 0; i < 3; i++) {
-      const b = el.sk[i], cd = G.cd[i], mx = G.cdMax[i] || 1, ready = cd <= 0;
-      b.style.setProperty('--p', ready ? 1 : (1 - cd / mx).toFixed(3));
-      b.classList.toggle('ready', ready && G.mode === 'fight'); b.classList.toggle('cooling', !ready);
-      setText('sk' + i, b.querySelector('em'), ready ? '' : String(Math.ceil(cd)));
+      const b = el.sk[i], cost = skillCost(i), can = h.mp >= cost, usable = (mine || (G.mode === 'choose' && i === 1 && !G.freeze));
+      b.classList.toggle('ready', usable && can); b.classList.toggle('off', !(usable && can));
+      setText('sk' + i, b.querySelector('em'), String(cost));
     }
   }
 
@@ -933,7 +1012,8 @@
     ac(); if (G.freeze) return;
     const r = cv.getBoundingClientRect(); sceneTap(e.clientX - r.left, e.clientY - r.top); e.preventDefault();
   });
-  $('#atk').addEventListener('pointerdown', e => { ac(); quickAttack(); e.preventDefault(); });
+  $('#atk').addEventListener('pointerdown', e => { ac(); actAttack(); e.preventDefault(); });
+  $('#def').addEventListener('pointerdown', e => { ac(); actDefend(); e.preventDefault(); });
   el.sk.forEach((b, i) => b.addEventListener('pointerdown', e => { ac(); useSkill(i); e.preventDefault(); }));
   document.addEventListener('contextmenu', e => e.preventDefault());
   document.addEventListener('visibilitychange', () => { G.hidden = document.hidden; recomputeFreeze(); if (document.hidden) persist(); });
@@ -953,5 +1033,5 @@
   requestAnimationFrame(t => { last = t; frame(t); });
 
   // acceso para pruebas automáticas
-  window.__game = { G, save, startRun, update, render, chooseNode, resolveNode, useSkill, quickAttack, sceneTap, openCards, closeModal, advanceStage, startFight, mkEnemy, newHero, applyEffect, CARDS, RELICS, recomputeFreeze, setSize: (w, h) => { SW = w; SH = h; layout(); } };
+  window.__game = { G, save, startRun, update, render, chooseNode, resolveNode, useSkill, quickAttack: actAttack, defend: actDefend, canAct, sceneTap, openCards, closeModal, advanceStage, startFight, mkEnemy, newHero, applyEffect, CARDS, RELICS, recomputeFreeze, setSize: (w, h) => { SW = w; SH = h; layout(); } };
 })();

@@ -15,12 +15,14 @@
       <div id="hpbar"><div id="hpfill"></div><div id="hptext">HP: 0 / 0</div></div>
       <div id="coins"><i class="coin"></i><span id="coinn">0</span></div>
     </div>
+    <div id="mpbar"><div id="mpfill"></div><div id="mptext">MP: 0 / 0</div></div>
     <div id="xpbar"><div id="xpfill"></div><span id="xplabel">EXP</span></div>
   </header>
 
   <section id="stage">
     <canvas id="cv"></canvas>
     <div id="zonebanner">ZONA 1</div>
+    <div id="turnbadge" hidden></div>
   </section>
 
   <section id="map" class="busy">
@@ -46,9 +48,13 @@
     <div id="atkrow">
       <button id="atk">
         <img data-ico="bolt" alt="">
-        <span><b>ATAQUE RÁPIDO</b><small id="atksub">¡Toca para golpear!</small></span>
+        <span><b>ATACAR</b><small id="atksub">+2 MP</small></span>
       </button>
-      <div id="combo"><small>COMBO</small><b id="combon">x0</b></div>
+      <button id="def">
+        <img data-ico="shield" alt="">
+        <span><b>DEFENDER</b><small>+4 MP</small></span>
+      </button>
+      <div id="combo"><small>RACHA</small><b id="combon">x0</b></div>
     </div>
   </section>
 

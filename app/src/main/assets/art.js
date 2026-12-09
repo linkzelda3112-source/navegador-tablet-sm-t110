@@ -76,7 +76,7 @@
 
   /* ---------- zonas ---------- */
   const ZONES = [
-    { name: 'Bosque Sombrío', boss: 'Guardián Marchito', style: 'forest', bossKind: 'treant',
+    { name: 'Bosque Sombrío', boss: 'Coloso de Roca', style: 'forest', bossKind: 'boulder',
       sky: ['#08141c', '#17383f'], moon: '#d9f3ff', far: '#0f2d36', far2: '#1a4650', mid: '#0a2027', mid2: '#14363f', near: '#061015',
       gnd: ['#3d5650', '#2a3d3d', '#192a2c'], glow: ['#7be0ff', '#b583ff', '#7bffb0'], mist: '#2c6a6a', bark: '#6a4a2e', bark2: '#432b18', leaf: '#2f7a43', leaf2: '#5cb866' },
     { name: 'Ruinas Olvidadas', boss: 'Centinela de Ceniza', style: 'ruins', bossKind: 'golem',
@@ -305,7 +305,65 @@
     const w = img.width; let x = -(((off % w) + w) % w);
     for (; x < DIM.w; x += w) dst.drawImage(img, x, y);
   }
-  function drawBackground(dst, zone, scroll, t) {
+  /* ---------- sala del jefe: arcos de piedra y piso de tablero ---------- */
+  function buildArena() {
+    const { w: LW, h: LH, gy } = DIM, out = {};
+    {
+      const [c, g] = cv(LW, gy + 1), id = g.createImageData(LW, gy + 1), d = new Uint32Array(id.data.buffer);
+      const N = 7, ramp = [];
+      for (let i = 0; i < N; i++) ramp.push(u32(mixc('#1b0c1a', '#93544a', i / (N - 1))));
+      for (let y = 0; y <= gy; y++) {
+        const t = Math.min(1, y / gy) * (N - 1), i = Math.min(N - 2, Math.floor(t)), f = t - i;
+        for (let x = 0; x < LW; x++) d[y * LW + x] = f > bay(x, y) ? ramp[i + 1] : ramp[i];
+      }
+      g.putImageData(id, 0, 0);
+      const WALL = '#4b2331', WALL2 = '#63303d', BRK = '#35172a', TRIM = '#c9aa70', TRIM2 = '#8a6c3e', DARK = '#1a0b17', wy = Math.round(gy * 0.3);
+      R(g, 0, wy, LW, gy - wy, WALL);
+      for (let y = wy, row = 0; y < gy; y += 7, row++) { R(g, 0, y, LW, 1, BRK); for (let x = (row & 1) * 6; x < LW; x += 12) R(g, x, y, 1, 7, BRK); }
+      ditherRect(g, 0, wy, LW, gy - wy, WALL2, 0.25);
+      for (const f of [0.28, 0.5, 0.72]) {                 // arcos del fondo
+        const cx = Math.round(LW * f), aw = 14, top = wy + 14;
+        E(g, cx, top + aw, aw + 3, aw + 3, TRIM); R(g, cx - aw - 3, top + aw, aw * 2 + 7, gy - top - aw, TRIM);
+        E(g, cx, top + aw, aw, aw, DARK); R(g, cx - aw, top + aw, aw * 2 + 1, gy - top - aw, DARK);
+        ditherRect(g, cx - aw, gy - 22, aw * 2 + 1, 22, '#b0604f', 0.55, 1);
+      }
+      for (const px of [0, LW - 20]) {                      // pilares laterales con ventana
+        R(g, px, 0, 20, gy, '#7a3e40'); ditherRect(g, px, 0, 20, gy, '#8e4b49', 0.3);
+        for (let y = 6; y < gy; y += 8) R(g, px, y, 20, 1, '#5a2a33');
+        R(g, px + (px === 0 ? 18 : 0), 0, 2, gy, TRIM); R(g, px - 2, wy - 6, 24, 6, TRIM); R(g, px - 2, wy - 6, 24, 1, '#e6cf98'); R(g, px - 2, gy - 7, 24, 7, TRIM2);
+        E(g, px + 10, 32, 5, 5, DARK); R(g, px + 5, 32, 11, 22, DARK); R(g, px + 4, 54, 13, 2, TRIM);
+      }
+      for (let i = 0; i <= 70; i++) {                       // bóveda
+        const ang = Math.PI * i / 70, xx = LW / 2 - Math.cos(ang) * (LW / 2 - 14), yy = wy - 4 - Math.sin(ang) * wy * 0.78;
+        R(g, xx - 1, yy, 3, 3, TRIM); R(g, xx, yy + 3, 2, 2, '#5a2a33');
+      }
+      out.sky = c;
+    }
+    {
+      const h = LH - gy + 2, [c, g] = cv(LW, h); let y = 0, j = 0;
+      while (y < h) {
+        const rh = 4 + j, tw = 9 + j * 4;
+        for (let i = -22; i <= 22; i++) {
+          const x = Math.round(LW / 2 + i * tw - tw / 2); if (x + tw < 0 || x > LW) continue;
+          const lt = ((i + j) & 1) === 1;
+          R(g, x, y, tw, rh, lt ? '#a89a82' : '#6b5a4b'); R(g, x, y, tw, 1, lt ? '#c9bda4' : '#85725f'); R(g, x, y, 1, rh, '#3a2e28');
+        }
+        R(g, 0, y + rh - 1, LW, 1, '#3a2e28'); y += rh; j++;
+      }
+      ditherRect(g, 0, 0, LW, 12, '#8e5148', 0.5, -1);
+      out.gnd = c;
+    }
+    return out;
+  }
+  function drawArena(dst) {
+    const L = CACHE.arena || (CACHE.arena = buildArena()), gy = DIM.gy;
+    dst.drawImage(L.sky, 0, 0); dst.drawImage(L.gnd, 0, gy);
+    ditherRect(dst, 0, gy - 8, DIM.w, 10, '#c0786a', 0.35, 1);
+  }
+  const hasArena = z => zoneIdx(z) === 0;
+
+  function drawBackground(dst, zone, scroll, t, arena) {
+    if (arena) { dst.imageSmoothingEnabled = false; drawArena(dst); return; }
     const L = layersFor(zone), z = zoneInfo(zone), gy = DIM.gy;
     dst.imageSmoothingEnabled = false;
     dst.drawImage(L.sky, 0, 0);
@@ -483,16 +541,87 @@
     if (ice) for (let i = -2; i <= 2; i++) P(c, [X + i * 5 - 2, Y - 86, X + i * 5, Y - 96 - (2 - Math.abs(i)) * 2, X + i * 5 + 2, Y - 86], i % 2 ? C : '#ffffff');
     else for (let i = -1; i <= 1; i++) R(c, X + i * 7 - 2, Y - 90, 4, 4, B);
   }
-  function drawBoss(c, X, Y, e, t) { const z = zoneInfo(e.zone || 1); if (z.bossKind === 'golem') golem(c, X, Y, e, t, z); else treant(c, X, Y, e, t, z); }
+  /* --- Coloso de Roca: esfera de piedra agrietada con lava ---
+     La textura (placas de Voronoi + grietas) se calcula una vez; cada cuadro la gira y la sombrea con tramado. */
+  const BR = 46, BD = BR * 2 + 1;
+  const BRAMP = ['#241d1a', '#3f352f', '#5f5347', '#857863', '#ad9f84', '#d6c9a8'];
+  const u32 = h => { const q = rgb(h); return (0xFF000000 | (q[2] << 16) | (q[1] << 8) | q[0]) >>> 0; };
+  const hash2 = (a, b) => { let h = Math.imul(a, 73856093) ^ Math.imul(b, 19349663); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  let BT = null; const BF = {};
+  function boulderTex() {
+    if (BT) return BT;
+    const r = rngf(777), pts = [];
+    for (let tries = 0; pts.length < 18 && tries < 800; tries++) {
+      const a = r() * 6.2832, d = Math.sqrt(r()) * BR * 1.08, x = Math.cos(a) * d, y = Math.sin(a) * d;
+      if (pts.every(q => Math.hypot(q.x - x, q.y - y) > 15)) pts.push({ x, y, tone: r() });
+    }
+    const tone = new Float32Array(BD * BD), edge = new Float32Array(BD * BD).fill(99), lava = new Uint8Array(BD * BD), shade = new Float32Array(BD * BD);
+    for (let v = 0; v < BD; v++) for (let u = 0; u < BD; u++) {
+      const x = u - BR, y = v - BR, i = v * BD + u;
+      let d1 = 1e9, d2 = 1e9, i1 = 0, i2 = 0;
+      for (let k = 0; k < pts.length; k++) {
+        const d = Math.hypot(pts[k].x - x, pts[k].y - y);
+        if (d < d1) { d2 = d1; i2 = i1; d1 = d; i1 = k; } else if (d < d2) { d2 = d; i2 = k; }
+      }
+      edge[i] = d2 - d1;
+      tone[i] = pts[i1].tone * 0.72 + hash2(u >> 1, v >> 1) * 0.28;
+      lava[i] = hash2(Math.min(i1, i2), Math.max(i1, i2) + 99) < (y > 0 ? 0.42 : 0.12) ? 1 : 0;
+      const nx = x / BR, ny = y / BR, rr = nx * nx + ny * ny;
+      if (rr <= 1) { const nz = Math.sqrt(1 - rr); shade[i] = Math.max(0, -0.55 * nx - 0.6 * ny + 0.58 * nz) * 0.95 + 0.1 * nz; }
+    }
+    return (BT = { tone, edge, lava, shade });
+  }
+  function boulderFrame(ai, lv) {
+    const key = ai * 2 + lv; if (BF[key]) return BF[key];
+    const T0 = boulderTex(), [c, g] = cv(BD, BD), id = g.createImageData(BD, BD), d = new Uint32Array(id.data.buffer);
+    const th = ai / 24 * 6.2832, cs = Math.cos(th), sn = Math.sin(th), RP = BRAMP.map(u32);
+    const dark = u32('#1a1210'), lav = [u32('#ff8a2e'), u32('#ffd04a')], glowc = u32('#7a3418');
+    for (let y = 0; y < BD; y++) for (let x = 0; x < BD; x++) {
+      const nx = x - BR, ny = y - BR; if (nx * nx + ny * ny > BR * BR + BR) continue;
+      const su = Math.max(0, Math.min(BD - 1, Math.round(cs * nx + sn * ny) + BR)), sv = Math.max(0, Math.min(BD - 1, Math.round(-sn * nx + cs * ny) + BR));
+      const si = sv * BD + su, sh = T0.shade[y * BD + x], e = T0.edge[si];
+      let col;
+      if (e < 1.5) col = T0.lava[si] ? lav[((x + y) & 1) ^ lv] : dark;
+      else if (e < 3 && T0.lava[si]) col = glowc;
+      else {
+        let v = sh * 0.9 + (T0.tone[si] - 0.5) * 0.32;
+        if (e < 3.2) v += sh > 0.4 ? 0.1 : -0.08;
+        v = Math.max(0, Math.min(0.999, v)) * (RP.length - 1);
+        const i0 = Math.floor(v); col = RP[(v - i0) > bay(x, y) ? i0 + 1 : i0];
+      }
+      d[y * BD + x] = col;
+    }
+    g.putImageData(id, 0, 0); return (BF[key] = c);
+  }
+  function boulder(c, X, Y, e, t) {
+    const hop = Math.round(Math.abs(Math.sin(t * 2.2 + e.seed)) * 3);
+    const ai = Math.floor(((t * 0.3) % 6.2832) / 6.2832 * 24) % 24, lv = Math.floor(t * 3) & 1;
+    c.drawImage(boulderFrame(ai, lv), X - BR, Y - hop - BD);
+    for (let i = 0; i < 6; i++) {                       // escombros que orbitan
+      const ang = t * 0.7 + i * 1.05 + e.seed, rx = BR + 9 + (i % 3) * 4;
+      const px = X + Math.cos(ang) * rx, py = Y - BR - hop + Math.sin(ang) * BR * 0.75 - 3 * Math.sin(t * 2 + i), sz = 1 + (i % 2);
+      E(c, px, py, sz + 1, sz, '#5f5347'); R(c, px - 1, py - 1, 1, 1, '#ad9f84');
+    }
+  }
+  function boulderDust(dst, x, y, t) {
+    for (const sd of [-1, 1]) for (let k = 0; k < 3; k++) {
+      const rr = 9 + k * 4 + Math.round(Math.sin(t * 3 + k + sd) * 2);
+      ditherDisc(dst, Math.round(x + sd * (BR - 4 + k * 8)), Math.round(y - 2 - k * 3), rr, '#c9a79a', 0.55 - k * 0.1);
+    }
+  }
+
+  function drawBoss(c, X, Y, e, t) { const z = zoneInfo(e.zone || 1); if (z.bossKind === 'golem') golem(c, X, Y, e, t, z); else if (z.bossKind === 'boulder') boulder(c, X, Y, e, t); else treant(c, X, Y, e, t, z); }
 
   const SHADOW = { goblin: 9, imp: 7, beast: 17, ogre: 19, boss: 30 };
   function drawEnemy(dst, e, x, y, t) {
     const fade = e.dead ? Math.max(0, e.fade / 0.35) : 1;
     const lunge = e.lunge > 0 ? Math.round(Math.sin((1 - e.lunge / 0.25) * Math.PI) * 8) : 0;
     const yy = y + (e.dead ? Math.round((1 - fade) * 5) : 0);
-    shadow(dst, x, y, SHADOW[e.type] || 10);
+    const rock = e.type === 'boss' && zoneInfo(e.zone || 1).bossKind === 'boulder';
+    shadow(dst, x, y, rock ? 44 : (SHADOW[e.type] || 10));
     const fn = { goblin, imp, beast, ogre, boss: drawBoss }[e.type];
     withSprite(dst, x, yy, { flip: true, alpha: fade, lx: lunge, flash: e.flash > 0 ? 'rgba(255,255,255,0.7)' : (e.tele > 0 && (Math.floor(t * 10) & 1) ? 'rgba(255,50,40,0.5)' : null) }, (c, X, Y) => fn(c, X, Y, e, t));
+    if (rock && !e.dead) boulderDust(dst, x, y, t);
   }
 
   /* ---------- íconos y texturas de interfaz ---------- */
@@ -517,6 +646,8 @@
     } else if (name === 'storm') {
       E(t, 5, 7, 3, 3, '#9db4c4'); E(t, 9, 5, 4, 4, '#b8cad8'); E(t, 12, 8, 3, 3, '#9db4c4'); R(t, 3, 8, 12, 2, '#9db4c4'); R(t, 5, 4, 5, 1, '#e8f1f7');
       P(t, [9, 8, 5, 13, 8, 13, 6, 16, 12, 10, 9, 10], '#ffe45c'); P(t, [9, 8, 7, 11, 9, 11], '#ffffff');
+    } else if (name === 'shield') {
+      P(t, [3, 3, 13, 3, 13, 9, 8, 15, 3, 9], '#6fb6ff'); P(t, [4, 4, 12, 4, 12, 9, 8, 13, 4, 9], '#2f6fb8'); R(t, 7, 4, 2, 8, '#cfe8ff'); R(t, 4, 7, 8, 2, '#cfe8ff'); R(t, 4, 4, 3, 1, '#ffffff');
     } else if (name === 'bolt') {
       P(t, [10, 0, 3, 9, 8, 9, 6, 16, 13, 6, 8, 6], '#ffc933'); P(t, [10, 1, 5, 8, 8, 8], '#fff1a8');
     }
@@ -538,5 +669,5 @@
     return c.toDataURL();
   }
 
-  window.Art = { ZONES, zoneInfo, zoneName, bossName, setSize, drawBackground, drawHero, drawEnemy, icon, mapTile, R, E, L, P, ringPx, ditherDisc, mixc, rngf };
+  window.Art = { hasArena, ZONES, zoneInfo, zoneName, bossName, setSize, drawBackground, drawHero, drawEnemy, icon, mapTile, R, E, L, P, ringPx, ditherDisc, mixc, rngf };
 })();
