@@ -9,6 +9,7 @@ import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -22,7 +23,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
 import java.util.function.IntConsumer;
 
 /** Piezas de la interfaz retro: letra de pixeles, cajas de arcade, fondo y dialogos. */
@@ -245,43 +245,33 @@ final class Retro {
         return dialog(a, title, new Text(a, text, 13, WHITE, 0, false), new String[] {"OK"}, null, null);
     }
 
-    /** Cielo con estrellas, rejilla en perspectiva y lineas de monitor. */
+    /** Fondo azul con luces que se mueven despacio. */
     static final class Backdrop extends View {
-        private final Paint paint = new Paint();
-        private final float[] stars = new float[210];
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int[] glows = {0xB03BD6FF, 0x90FF5CA8, 0x806E5CFF, 0xA04CF0E0};
         private float t;
 
         Backdrop(Context c) {
             super(c);
-            Random r = new Random(7);
-            for (int i = 0; i < stars.length; i++) stars[i] = r.nextFloat();
         }
 
         @Override
         protected void onDraw(Canvas c) {
-            int w = getWidth(), h = getHeight(), u = Math.max(2, dp(getContext(), 2));
-            paint.setShader(new LinearGradient(0, 0, 0, h, new int[] {NIGHT, 0xFF1D1047, 0xFF3A1257},
+            float w = getWidth(), h = getHeight();
+            paint.setShader(new LinearGradient(0, 0, 0, h, new int[] {0xFF0D0B33, 0xFF13215C, 0xFF2B4C8F},
                     null, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, paint);
+            for (int i = 0; i < glows.length; i++) {
+                float x = w * (.14f + .24f * i) + (float) Math.sin(t * .011f + i * 1.7f) * w * .12f;
+                float y = h * .82f + (float) Math.cos(t * .014f + i * 2.3f) * h * .12f;
+                float r = Math.max(w, h) * (.22f + .05f * i % .12f);
+                paint.setShader(new RadialGradient(x, y, r, glows[i], glows[i] & 0x00FFFFFF,
+                        Shader.TileMode.CLAMP));
+                c.drawCircle(x, y, r, paint);
+            }
             paint.setShader(null);
-            for (int i = 0; i < stars.length; i += 3) {
-                float y = (stars[i + 1] + t * (.002f + stars[i + 2] * .006f)) % 1f * h * .75f;
-                paint.setColor(stars[i + 2] > .8f ? CYAN : 0x90FFFFFF);
-                c.drawRect(stars[i] * w, y, stars[i] * w + u, y + u, paint);
-            }
-            float horizon = h * .76f;
-            paint.setColor(0x70FF3D8B);
-            paint.setStrokeWidth(u / 2f);
-            for (int i = 0; i < 9; i++) {
-                float k = (i + (t * .05f) % 1f) / 9f;
-                float y = horizon + k * k * (h - horizon);
-                c.drawLine(0, y, w, y, paint);
-            }
-            for (int i = -8; i <= 8; i++) c.drawLine(w / 2f + i * w * .04f, horizon, w / 2f + i * w * .22f, h, paint);
-            paint.setColor(0x22000000);
-            for (int y = 0; y < h; y += u * 3) c.drawRect(0, y, w, y + u, paint);
             t += 1;
-            postInvalidateDelayed(60);
+            postInvalidateDelayed(50);
         }
     }
 }

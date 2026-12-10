@@ -1,6 +1,6 @@
 # KOF Hub
 
-Emulador de Neo Geo para Android, pensado para **KOF 2002 Magic Plus**.
+Emulador de Neo Geo para Android, nacido para **KOF 2002 Magic Plus**, con carrusel de carátulas para tus juegos.
 Usa el núcleo [FinalBurn Neo](https://github.com/libretro/FBNeo) (licencia no comercial).
 
 **No incluye juegos ni BIOS.** Usa tus propios archivos.
@@ -9,13 +9,11 @@ Usa el núcleo [FinalBurn Neo](https://github.com/libretro/FBNeo) (licencia no c
 En *Releases*, descarga `KOFHub.apk` del último `kofhub-N`. Android 7+ de 64 bits.
 
 ## Archivos que necesitas (.zip, sin descomprimir)
-| Archivo | Contenido |
-|---|---|
-| `kf2k2mp.zip` | Magic Plus (también se reconocen II, III y la variante L) |
-| `kof2002.zip` | Gráficos y sonido (no hace falta si tu set es "non-merged") |
-| `neogeo.zip` | BIOS de Neo Geo |
+Funciona con juegos de **Neo Geo** (KOF, Metal Slug, Samurai Shodown, Garou, etc.) en formato FinalBurn Neo,
+más la BIOS `neogeo.zip`. Un clon (como Magic Plus) puede necesitar también el zip del original (`kof2002.zip`).
 
-Toca **Agregar archivos** y elígelos. Se reconocen por su contenido.
+Toca **Agregar** y elígelos (varios a la vez). En el carrusel: toca para jugar, mantén para ver detalles,
+marcar favorito, buscar carátula o poner tu propia imagen.
 
 ## Jugar
 - Modo arcade: **MONEDA** y luego **START**.

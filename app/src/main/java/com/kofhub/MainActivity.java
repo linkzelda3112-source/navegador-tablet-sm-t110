@@ -24,19 +24,37 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.Arrays;
+import android.widget.TextView;
+import android.view.KeyEvent;
+import android.view.Gravity;
+import android.text.TextUtils;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.Typeface;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** El hub: juegos, salas en linea y ajustes. */
+/** El hub: carrusel de juegos, salas en linea y ajustes. */
 public class MainActivity extends Activity {
-    private static final int PICK = 1;
+    private static final int PICK = 1, PICK_COVER = 2;
+    private static final String[] FILTERS = {"TODOS", "FAVORITOS", "KOF"};
     private enum Screen { HOME, ONLINE, CREATE, ROOMS, SETTINGS }
 
     private Screen screen = Screen.HOME;
     private Settings settings;
     private LinearLayout list;
     private ScrollView scroll;
-    private RomSets.Game chosen;
+    private Library.Game chosen;
+
+    private Library library;
+    private Covers covers;
+    private Carousel carousel;
+    private View home;
+    private TextView topTitle, filterButton, barTitle, barCount, empty;
+    private List<Library.Game> shown = new ArrayList<>();
+    private String coverFor;
 
     // Busqueda de salas (solo mientras se ve la lista)
     private Lobby lanSearch;
@@ -61,12 +79,31 @@ public class MainActivity extends Activity {
         list.setPadding(pad, pad, pad, pad);
         FrameLayout center = new FrameLayout(this);
         int width = Math.min(getResources().getDisplayMetrics().widthPixels, Retro.dp(this, 480));
-        center.addView(list, new FrameLayout.LayoutParams(width, -2, android.view.Gravity.CENTER_HORIZONTAL));
+        center.addView(list, new FrameLayout.LayoutParams(width, -2, Gravity.CENTER_HORIZONTAL));
         scroll.addView(center);
         root.addView(scroll);
-        root.setFitsSystemWindows(true);
+        try (InputStream in = getAssets().open("neogeo.tsv")) {
+            library = new Library(in);
+        } catch (IOException e) {
+            throw new IllegalStateException("Falta el catálogo de juegos", e);
+        }
+        covers = new Covers(this, library, () -> carousel.invalidate());
+        home = buildHome();
+        root.addView(home);
         root.setBackgroundColor(Retro.NIGHT);
         setContentView(root);
+        if (state != null) coverFor = state.getString("coverFor");
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putString("coverFor", coverFor);
+    }
+
+    @Override public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (focus) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);
     }
 
     // El juego corre en otro proceso; al volver se redibuja
@@ -92,8 +129,10 @@ public class MainActivity extends Activity {
         stopSearch();
         hideKeyboard();
         list.removeAllViews();
+        home.setVisibility(next == Screen.HOME ? View.VISIBLE : View.GONE);
+        scroll.setVisibility(next == Screen.HOME ? View.GONE : View.VISIBLE);
         switch (next) {
-            case HOME: home(); break;
+            case HOME: refresh(); break;
             case ONLINE: online(); break;
             case CREATE: create(); break;
             case ROOMS: rooms(); break;
@@ -127,51 +166,250 @@ public class MainActivity extends Activity {
         button("◀ VOLVER", null, 0xFF1B1340, 0xFF6D63A8, this::onBackPressed);
     }
 
-    // ---------- Inicio ----------
+    // ---------- Inicio: carrusel ----------
 
-    private void home() {
-        label("KOF HUB", 46, Retro.YELLOW, Retro.PINK, 0);
-        label("★ ARCADE EN TU BOLSILLO ★", 13, Retro.CYAN, 0, 0);
-        ImageView art = new ImageView(this);
-        art.setImageResource(R.drawable.arcade);
-        art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Retro.dp(this, 170));
-        p.topMargin = Retro.dp(this, 8);
-        list.addView(art, p);
-
-        boolean any = false;
-        for (RomSets.Game g : RomSets.GAMES) {
-            if (!new File(roms(), g.id + ".zip").exists()) continue;
-            String missing = RomSets.missing(roms(), g);
-            // kof2002.zip tambien sirve de apoyo a Magic Plus: solo se lista si es jugable
-            if (g.id.equals("kof2002") && missing != null) continue;
-            any = true;
-            button("▶ " + g.title.toUpperCase(), missing == null ? "1 jugador · listo" : missing,
-                    missing == null ? 0xFFA8174F : 0xFF4A3A33, missing == null ? Retro.YELLOW : 0xFF9C8B80,
-                    () -> play(g, missing));
-        }
-        if (!any) {
-            label("Agrega tus archivos .zip sin descomprimir:\nkf2k2mp.zip (juego)\nkof2002.zip (gráficos)\n"
-                    + "neogeo.zip (BIOS)\nLa app no incluye juegos.", 13, Retro.WHITE, 0, 10);
-        }
-        if (any) button("2 JUGADORES EN LÍNEA", "A distancia o en tu Wi-Fi", 0xFF146B73, Retro.CYAN,
-                () -> go(Screen.ONLINE));
-        button("+ AGREGAR ARCHIVOS", null, 0xFF2E3A9E, Retro.CYAN, this::pick);
-        button("⚙ AJUSTES", null, 0xFF3B2D86, Retro.PINK, () -> go(Screen.SETTINGS));
-        button("ACERCA DE", null, 0xFF1B1340, 0xFF6D63A8, this::about);
+    private TextView plain(String text, int size, int color) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        t.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        return t;
     }
 
-    private void play(RomSets.Game g, String missing) {
+    private int dp(int v) { return Retro.dp(this, v); }
+
+    /** Boton de la barra inferior: letra dentro de un aro de color. */
+    private View action(String key, int color, String text, Runnable click) {
+        LinearLayout box = new LinearLayout(this);
+        box.setGravity(Gravity.CENTER);
+        TextView badge = plain(key, 13, color);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setGravity(Gravity.CENTER);
+        GradientDrawable ring = new GradientDrawable();
+        ring.setShape(GradientDrawable.OVAL);
+        ring.setStroke(dp(2), color);
+        badge.setBackground(ring);
+        box.addView(badge, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        TextView label = plain(text, 14, 0xFF4A4A55);
+        label.setPadding(dp(8), 0, 0, 0);
+        box.addView(label);
+        box.setClickable(true);
+        box.setFocusable(true);
+        box.setContentDescription(text);
+        box.setOnClickListener(v -> click.run());
+        return box;
+    }
+
+    private View buildHome() {
+        LinearLayout root = Retro.column(this);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(24), dp(10), dp(24), 0);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.arcade);
+        top.addView(icon, new LinearLayout.LayoutParams(dp(46), dp(52)));
+        LinearLayout names = Retro.column(this);
+        names.setPadding(dp(12), 0, dp(12), 0);
+        topTitle = plain("KOF Hub", 20, 0xFFFFFFFF);
+        names.addView(topTitle);
+        names.addView(plain("Toca la carátula: jugar  ·  Mantén: detalles", 13, 0xC0FFFFFF));
+        top.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+        filterButton = plain("", 19, 0xFFFFFFFF);
+        filterButton.setPadding(dp(14), dp(8), dp(4), dp(8));
+        filterButton.setOnClickListener(v -> {
+            settings.set("filter", (settings.number("filter", 0) + 1) % FILTERS.length);
+            refresh();
+        });
+        top.addView(filterButton);
+        root.addView(top);
+
+        FrameLayout middle = new FrameLayout(this);
+        carousel = new Carousel(this, covers, new Carousel.Listener() {
+            @Override public void selected(int i) { describe(i); }
+            @Override public void launch(int i) { play(shown.get(i)); }
+            @Override public void details(int i) { detailsOf(shown.get(i)); }
+        });
+        middle.addView(carousel);
+        empty = plain("", 17, 0xFFFFFFFF);
+        empty.setSingleLine(false);
+        empty.setGravity(Gravity.CENTER);
+        middle.addView(empty, new FrameLayout.LayoutParams(-1, -1));
+        empty.setClickable(false);
+        root.addView(middle, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        LinearLayout title = Retro.column(this);
+        title.setBackgroundColor(0xD8383C3A);
+        title.setPadding(dp(16), dp(2), dp(16), dp(4));
+        barTitle = plain("", 19, 0xFFFFFFFF);
+        barTitle.setGravity(Gravity.CENTER);
+        barCount = plain("", 12, 0xD0FFFFFF);
+        barCount.setGravity(Gravity.CENTER);
+        title.addView(barTitle, new LinearLayout.LayoutParams(-1, -2));
+        title.addView(barCount, new LinearLayout.LayoutParams(-1, -2));
+        root.addView(title);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setBackgroundColor(0xFFF7F7FA);
+        View[] actions = {
+            action("A", 0xFF1FAF74, "Jugar", () -> {
+                if (carousel.index() >= 0) play(shown.get(carousel.index()));
+            }),
+            action("Y", 0xFFC98E00, "Detalles", () -> {
+                if (carousel.index() >= 0) detailsOf(shown.get(carousel.index()));
+            }),
+            action("X", 0xFF1E7FD0, "Agregar", this::pick),
+            action("B", 0xFFC0303A, "En línea", () -> go(Screen.ONLINE)),
+            action("⚙", 0xFF55556A, "Ajustes", () -> go(Screen.SETTINGS)),
+            action("i", 0xFF55556A, "Acerca de", this::about),
+        };
+        for (View v : actions) bar.addView(v, new LinearLayout.LayoutParams(0, dp(46), 1));
+        root.addView(bar);
+        return root;
+    }
+
+    private Set<String> favorites() {
+        Set<String> out = new HashSet<>(Arrays.asList(settings.get("fav", "").split(",")));
+        out.remove("");
+        return out;
+    }
+
+    private void refresh() {
+        int filter = Math.floorMod(settings.number("filter", 0), FILTERS.length);
+        Set<String> favorite = favorites();
+        List<Library.Game> next = new ArrayList<>();
+        for (Library.Game g : library.installed(roms())) {
+            if (filter == 1 && !favorite.contains(g.id)) continue;
+            if (filter == 2 && !g.title.contains("King of Fighters")) continue;
+            next.add(g);
+        }
+        shown = next;
+        filterButton.setText(FILTERS[filter] + "  ▸");
+        empty.setVisibility(next.isEmpty() ? View.VISIBLE : View.GONE);
+        empty.setText(filter != 0 ? "No hay juegos en esta lista."
+                : "Toca “Agregar” y elige tus .zip de Neo Geo, sin descomprimir.\n"
+                + "Necesitas también la BIOS (neogeo.zip). La app no incluye juegos.");
+        String last = settings.get("last", "");
+        int index = 0;
+        for (int i = 0; i < next.size(); i++)
+            if (next.get(i).id.equals(last)) index = i;
+        carousel.show(next, index);
+    }
+
+    private void describe(int i) {
+        if (i < 0) {
+            topTitle.setText("KOF Hub");
+            barTitle.setText("Sin juegos");
+            barCount.setText("");
+            return;
+        }
+        Library.Game g = shown.get(i);
+        settings.set("last", g.id);
+        String missing = library.missing(roms(), g);
+        topTitle.setText(g.name());
+        barTitle.setText((favorites().contains(g.id) ? "★ " : "") + g.name());
+        barCount.setText((i + 1) + " de " + shown.size() + (missing == null ? "" : "  ·  " + missing));
+    }
+
+    private void play(Library.Game g) {
+        String missing = library.missing(roms(), g);
         Intent i = new Intent(this, GameActivity.class).putExtra("game", g.id);
         if (missing == null) {
             startActivity(i);
             return;
         }
         Retro.dialog(this, "FALTAN ARCHIVOS", new Retro.Text(this, missing, 13, Retro.WHITE, 0, false),
-                new String[] {"AGREGAR", "INTENTAR IGUAL"}, n -> {
+                new String[] {"AGREGAR", "INTENTAR IGUAL", "CANCELAR"}, n -> {
                     if (n == 0) pick();
-                    else startActivity(i);
+                    else if (n == 1) startActivity(i);
                 }, null);
+    }
+
+    private void detailsOf(Library.Game g) {
+        boolean favorite = favorites().contains(g.id);
+        String[] options = {"JUGAR", "CREAR SALA", favorite ? "QUITAR FAVORITO" : "FAVORITO",
+                "BUSCAR CARÁTULA", "ELEGIR IMAGEN", "BORRAR JUEGO", "CERRAR"};
+        Retro.dialog(this, g.name(), new Retro.Text(this, g.title + "\n" + g.id + ".zip", 12, Retro.DIM, 0, false),
+                options, n -> {
+                    if (n == 0) play(g);
+                    else if (n == 1) createFor(g);
+                    else if (n == 2) {
+                        Set<String> set = favorites();
+                        if (!set.remove(g.id)) set.add(g.id);
+                        settings.set("fav", String.join(",", set));
+                        refresh();
+                    } else if (n == 3) {
+                        covers.download(g, true);
+                    } else if (n == 4) {
+                        coverFor = g.id;
+                        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK_COVER);
+                    } else if (n == 5) {
+                        confirmDelete(g);
+                    }
+                }, null);
+    }
+
+    private void confirmDelete(Library.Game g) {
+        // El archivo de un original tambien lo usan sus clones
+        boolean shared = false;
+        for (Library.Game other : library.installed(roms()))
+            if (other.parent.equals(g.id)) shared = true;
+        String text = "Se borra " + g.id + ".zip de la app (no tu copia original)."
+                + (shared ? "\nOJO: otras versiones que tienes usan este archivo." : "");
+        Retro.dialog(this, "¿BORRAR?", new Retro.Text(this, text, 13, Retro.WHITE, 0, false),
+                new String[] {"CANCELAR", "BORRAR"}, n -> {
+                    if (n != 1) return;
+                    new File(roms(), g.id + ".zip").delete();
+                    covers.delete(g.id);
+                    refresh();
+                }, null);
+    }
+
+    private void createFor(Library.Game g) {
+        if (library.missing(roms(), g) != null) {
+            Retro.message(this, "UPS", "Primero completa los archivos del juego.");
+            return;
+        }
+        chosen = g;
+        go(Screen.CREATE);
+    }
+
+    // Mando o teclado en el carrusel
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (screen != Screen.HOME) return super.dispatchKeyEvent(e);
+        int code = e.getKeyCode(), i = carousel.index();
+        boolean down = e.getAction() == KeyEvent.ACTION_DOWN, first = down && e.getRepeatCount() == 0;
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+            case KeyEvent.KEYCODE_BUTTON_L1:
+                if (down) carousel.move(code == KeyEvent.KEYCODE_BUTTON_L1 ? -10 : -1);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+            case KeyEvent.KEYCODE_BUTTON_R1:
+                if (down) carousel.move(code == KeyEvent.KEYCODE_BUTTON_R1 ? 10 : 1);
+                return true;
+            case KeyEvent.KEYCODE_BUTTON_A:
+                if (first && i >= 0) play(shown.get(i));
+                return true;
+            case KeyEvent.KEYCODE_BUTTON_Y:
+                if (first && i >= 0) detailsOf(shown.get(i));
+                return true;
+            case KeyEvent.KEYCODE_BUTTON_X:
+                if (first) pick();
+                return true;
+            case KeyEvent.KEYCODE_BUTTON_B:
+                if (first) go(Screen.ONLINE);
+                return true;
+            case KeyEvent.KEYCODE_BUTTON_START:
+                if (first) go(Screen.SETTINGS);
+                return true;
+            default:
+                return super.dispatchKeyEvent(e);
+        }
     }
 
     // ---------- Ajustes ----------
@@ -217,7 +455,7 @@ public class MainActivity extends Activity {
         label("— SONIDO Y JUEGO —", 16, Retro.PINK, 0, 14);
         option("VOLUMEN", Settings.VOLUME[settings.volume()], null,
                 () -> cycle("volume", settings.volume(), Settings.VOLUME));
-        if (RomSets.hasConsoleBios(roms())) {
+        if (library.hasConsoleBios(roms())) {
             boolean console = settings.flag("console", false);
             option("MODO", console ? "CONSOLA" : "ARCADE",
                     console ? "Sin monedas (solo 1 teléfono)" : "MONEDA y luego START",
@@ -228,17 +466,16 @@ public class MainActivity extends Activity {
 
     // ---------- En linea ----------
 
-    private List<RomSets.Game> readyGames() {
-        List<RomSets.Game> ready = new ArrayList<>();
-        for (RomSets.Game g : RomSets.GAMES)
-            if (new File(roms(), g.id + ".zip").exists() && RomSets.missing(roms(), g) == null) ready.add(g);
+    private List<Library.Game> readyGames() {
+        List<Library.Game> ready = new ArrayList<>();
+        for (Library.Game g : library.installed(roms()))
+            if (library.missing(roms(), g) == null) ready.add(g);
         return ready;
     }
 
-    private static String title(String id) {
-        for (RomSets.Game g : RomSets.GAMES)
-            if (g.id.equals(id)) return g.title;
-        return "Juego desconocido";
+    private String title(String id) {
+        Library.Game g = library.games.get(id);
+        return g == null ? "Juego desconocido" : g.name();
     }
 
     private void online() {
@@ -255,17 +492,23 @@ public class MainActivity extends Activity {
         back();
     }
 
-    private void chooseGame(Consumer<RomSets.Game> then) {
-        List<RomSets.Game> ready = readyGames();
+    /** Usa el juego elegido en el carrusel; si no esta listo, pregunta cual. */
+    private void chooseGame(Consumer<Library.Game> then) {
+        List<Library.Game> ready = readyGames();
         if (ready.isEmpty()) {
             Retro.message(this, "UPS", "Primero completa los archivos del juego.");
-        } else if (ready.size() == 1) {
-            then.accept(ready.get(0));
-        } else {
-            String[] titles = new String[ready.size()];
-            for (int i = 0; i < titles.length; i++) titles[i] = ready.get(i).title;
-            Retro.dialog(this, "¿QUÉ JUEGO?", null, titles, i -> then.accept(ready.get(i)), null);
+            return;
         }
+        String last = settings.get("last", "");
+        for (Library.Game g : ready) {
+            if (g.id.equals(last)) {
+                then.accept(g);
+                return;
+            }
+        }
+        String[] titles = new String[ready.size()];
+        for (int i = 0; i < titles.length; i++) titles[i] = ready.get(i).name();
+        Retro.dialog(this, "¿QUÉ JUEGO?", null, titles, i -> then.accept(ready.get(i)), null);
     }
 
     private void create() {
@@ -274,7 +517,7 @@ public class MainActivity extends Activity {
             return;
         }
         label("CREAR SALA", 34, Retro.YELLOW, Retro.PINK, 0);
-        label(chosen.title, 13, Retro.CYAN, 0, 0);
+        label(chosen.name(), 13, Retro.CYAN, 0, 0);
         label("Nombre de la sala (lo ven otros)", 12, Retro.DIM, 0, 14);
         EditText name = Retro.field(this, settings.get("room", "Sala de " + Build.MODEL), "Mi sala", 24);
         list.addView(name, Retro.gap(this, 6));
@@ -362,7 +605,7 @@ public class MainActivity extends Activity {
     }
 
     private void enter(String gameId, String mode, Consumer<Intent> extras) {
-        for (RomSets.Game g : readyGames()) {
+        for (Library.Game g : readyGames()) {
             if (!g.id.equals(gameId)) continue;
             Intent i = new Intent(this, GameActivity.class).putExtra("game", g.id).putExtra("online", mode);
             extras.accept(i);
@@ -373,7 +616,7 @@ public class MainActivity extends Activity {
         Retro.message(this, "TE FALTA EL JUEGO", "Esa sala usa " + title(gameId) + ". Agrega sus archivos.");
     }
 
-    private void joinByIp(RomSets.Game g) {
+    private void joinByIp(Library.Game g) {
         EditText input = Retro.field(this, settings.get("address", ""), "192.168.1.20", 40);
         Retro.dialog(this, "IP DEL ANFITRIÓN", input, new String[] {"CONECTAR", "CANCELAR"}, n -> {
             String address = input.getText().toString().trim();
@@ -404,7 +647,7 @@ public class MainActivity extends Activity {
         } catch (IOException e) {
             license = "https://github.com/libretro/FBNeo/blob/master/src/license.txt";
         }
-        android.widget.TextView text = new android.widget.TextView(this);
+        TextView text = new TextView(this);
         text.setText("Usa el emulador FinalBurn Neo (https://github.com/libretro/FBNeo). "
                 + "Gratis y sin fines de lucro.\n\n" + license);
         text.setTextColor(Retro.WHITE);
@@ -422,7 +665,13 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
-        if (request != PICK || result != RESULT_OK || data == null) return;
+        if (result != RESULT_OK || data == null) return;
+        if (request == PICK_COVER) {
+            if (coverFor != null && data.getData() != null && !covers.set(coverFor, data.getData()))
+                Retro.message(this, "UPS", "No pude leer esa imagen.");
+            return;
+        }
+        if (request != PICK) return;
         List<Uri> uris = new ArrayList<>();
         ClipData clip = data.getClipData();
         if (clip != null)
@@ -457,15 +706,15 @@ public class MainActivity extends Activity {
                  OutputStream out = new FileOutputStream(tmp)) {
                 copy(in, out);
             }
-            List<String> targets = RomSets.classify(RomSets.crcs(tmp), name);
-            if (targets.isEmpty()) return "✗ " + name + ": no es un set de KOF 2002 ni la BIOS";
+            List<String> targets = library.classify(Library.crcs(tmp), name);
+            if (targets.isEmpty()) return "✗ " + name + ": no es un juego de Neo Geo ni la BIOS";
             for (String t : targets) {
                 File dest = new File(dir, t + ".zip");
                 // Un set de juego con BIOS dentro no debe reemplazar tu neogeo.zip
                 if (dest.exists() && t.equals("neogeo") && targets.size() > 1) continue;
                 // No pisar un archivo mas completo con uno que trae menos
-                if (dest.exists() && !RomSets.crcs(tmp).containsAll(RomSets.crcs(dest))
-                        && RomSets.crcs(dest).containsAll(RomSets.crcs(tmp))) continue;
+                if (dest.exists() && !Library.crcs(tmp).containsAll(Library.crcs(dest))
+                        && Library.crcs(dest).containsAll(Library.crcs(tmp))) continue;
                 Files.copy(tmp.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
             }
             return "✓ " + name + " → " + String.join(".zip, ", targets) + ".zip";

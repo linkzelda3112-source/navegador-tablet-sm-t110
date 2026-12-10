@@ -86,7 +86,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: kofhub-${{ github.run_number }}
-          name: KOF Hub 2.0.0 (build ${{ github.run_number }})
+          name: KOF Hub 2.1.0 (build ${{ github.run_number }})
           body: |
             Descarga KOFHub.apk e instálalo (Android 7 o superior, 64 bits).
             No incluye juegos ni BIOS: agrega tus propios archivos desde la app.

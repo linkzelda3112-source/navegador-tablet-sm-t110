@@ -9,6 +9,6 @@
 .cxx
 /app/build
 /app/src/main/jniLibs
-/app/src/main/assets
+/app/src/main/assets/FBNEO-LICENSE.txt
 /core-out
 /ci.keystore
