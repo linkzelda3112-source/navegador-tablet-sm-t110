@@ -77,8 +77,14 @@ final class Library {
         Game main = games.get(base);
         if (main == null && !base.equals("neogeo")) {
             double best = 0.15;
+            // Los archivos de la BIOS no sirven para reconocer un juego
+            Set<Long> own = new HashSet<>(have);
+            own.remove(BIOS_MVS);
+            own.remove(BIOS_Z80);
+            own.remove(BIOS_FIX);
+            own.remove(BIOS_AES);
             for (Game g : games.values()) {
-                int n = count(g, have);
+                int n = count(g, own);
                 if (n == 0) continue;
                 // Gana el set mas completo; en empate, el original antes que un clon
                 double score = (double) n / g.crcs.length + n * 1e-4 + (g.parent.isEmpty() ? 1e-5 : 0);
