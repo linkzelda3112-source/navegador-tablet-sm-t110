@@ -1,26 +1,21 @@
 package com.kofhub;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.ClipData;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.database.Cursor;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
-import android.text.InputFilter;
-import android.view.Gravity;
 import android.view.View;
-import android.widget.ArrayAdapter;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ListView;
 import android.widget.ScrollView;
-import android.widget.TextView;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -30,34 +25,86 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
-/** El hub: tus juegos y el boton para agregar archivos. */
+/** El hub: juegos, salas en linea y ajustes. */
 public class MainActivity extends Activity {
     private static final int PICK = 1;
+    private enum Screen { HOME, ONLINE, CREATE, ROOMS, SETTINGS }
+
+    private Screen screen = Screen.HOME;
+    private Settings settings;
     private LinearLayout list;
-    private SharedPreferences prefs;
-    private AlertDialog roomsDialog;
+    private ScrollView scroll;
+    private RomSets.Game chosen;
+
+    // Busqueda de salas (solo mientras se ve la lista)
+    private Lobby lanSearch;
+    private Relay netSearch;
+    private List<Lobby.Room> lanRooms = new ArrayList<>();
+    private List<Relay.Room> netRooms = new ArrayList<>();
+    private boolean netOk = true;
+    private LinearLayout roomList;
+    private Retro.Text roomStatus;
+    private String roomKey;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        prefs = getSharedPreferences("kof", MODE_PRIVATE);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(0xFF0E0B16);
-        scroll.setFitsSystemWindows(true);
-        list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(20), dp(20), dp(20), dp(20));
-        scroll.addView(list);
-        setContentView(scroll);
-        show();
+        settings = new Settings(this);
+        FrameLayout root = new FrameLayout(this);
+        root.addView(new Retro.Backdrop(this));
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        list = Retro.column(this);
+        int pad = Retro.dp(this, 20);
+        list.setPadding(pad, pad, pad, pad);
+        FrameLayout center = new FrameLayout(this);
+        int width = Math.min(getResources().getDisplayMetrics().widthPixels, Retro.dp(this, 480));
+        center.addView(list, new FrameLayout.LayoutParams(width, -2, android.view.Gravity.CENTER_HORIZONTAL));
+        scroll.addView(center);
+        root.addView(scroll);
+        root.setFitsSystemWindows(true);
+        root.setBackgroundColor(Retro.NIGHT);
+        setContentView(root);
     }
 
-    // El juego corre en otro proceso; al volver se redibuja la lista
-    @Override protected void onResume() { super.onResume(); show(); }
+    // El juego corre en otro proceso; al volver se redibuja
+    @Override protected void onResume() {
+        super.onResume();
+        settings = new Settings(this);
+        go(screen);
+    }
 
-    private int dp(int v) {
-        return Math.round(v * getResources().getDisplayMetrics().density);
+    @Override protected void onStop() {
+        super.onStop();
+        stopSearch();
+    }
+
+    @Override public void onBackPressed() {
+        if (screen == Screen.HOME) super.onBackPressed();
+        else go(screen == Screen.ONLINE || screen == Screen.SETTINGS ? Screen.HOME : Screen.ONLINE);
+    }
+
+    private void go(Screen next) {
+        boolean same = next == screen;
+        screen = next;
+        stopSearch();
+        hideKeyboard();
+        list.removeAllViews();
+        switch (next) {
+            case HOME: home(); break;
+            case ONLINE: online(); break;
+            case CREATE: create(); break;
+            case ROOMS: rooms(); break;
+            case SETTINGS: settingsScreen(); break;
+        }
+        if (!same) scroll.scrollTo(0, 0);
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager m = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (m != null) m.hideSoftInputFromWindow(list.getWindowToken(), 0);
     }
 
     private File roms() {
@@ -66,37 +113,31 @@ public class MainActivity extends Activity {
         return f;
     }
 
-    private TextView text(String s, int size, int color) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(size);
-        t.setTextColor(color);
+    private Retro.Text label(String s, int size, int color, int shadow, int top) {
+        Retro.Text t = new Retro.Text(this, s, size, color, shadow, true);
+        list.addView(t, Retro.gap(this, top));
         return t;
     }
 
-    private void card(String title, String detail, int from, int to, View.OnClickListener click) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(18), dp(14), dp(18), dp(14));
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {from, to});
-        bg.setCornerRadius(dp(16));
-        box.setBackground(bg);
-        TextView t = text(title, 18, 0xFFFFFFFF);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        box.addView(t);
-        box.addView(text(detail, 13, 0xDDFFFFFF));
-        box.setOnClickListener(click);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.topMargin = dp(12);
-        list.addView(box, p);
+    private void button(String title, String detail, int fill, int border, Runnable click) {
+        list.addView(Retro.button(this, title, detail, fill, border, click), Retro.gap(this, 12));
     }
 
-    private void show() {
-        list.removeAllViews();
-        TextView title = text("KOF HUB", 34, 0xFFFF7043);
-        title.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD_ITALIC));
-        title.setGravity(Gravity.CENTER);
-        list.addView(title);
+    private void back() {
+        button("◀ VOLVER", null, 0xFF1B1340, 0xFF6D63A8, this::onBackPressed);
+    }
+
+    // ---------- Inicio ----------
+
+    private void home() {
+        label("KOF HUB", 46, Retro.YELLOW, Retro.PINK, 0);
+        label("★ ARCADE EN TU BOLSILLO ★", 13, Retro.CYAN, 0, 0);
+        ImageView art = new ImageView(this);
+        art.setImageResource(R.drawable.arcade);
+        art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Retro.dp(this, 170));
+        p.topMargin = Retro.dp(this, 8);
+        list.addView(art, p);
 
         boolean any = false;
         for (RomSets.Game g : RomSets.GAMES) {
@@ -105,31 +146,19 @@ public class MainActivity extends Activity {
             // kof2002.zip tambien sirve de apoyo a Magic Plus: solo se lista si es jugable
             if (g.id.equals("kof2002") && missing != null) continue;
             any = true;
-            card("▶  " + g.title, missing == null ? "Listo para jugar" : missing,
-                    missing == null ? 0xFFB71C1C : 0xFF4E342E, missing == null ? 0xFFE65100 : 0xFF6D4C41,
-                    v -> play(g, missing));
+            button("▶ " + g.title.toUpperCase(), missing == null ? "1 jugador · listo" : missing,
+                    missing == null ? 0xFFA8174F : 0xFF4A3A33, missing == null ? Retro.YELLOW : 0xFF9C8B80,
+                    () -> play(g, missing));
         }
         if (!any) {
-            TextView help = text("Agrega tus propios archivos .zip (no los descomprimas):\n\n"
-                    + "• kf2k2mp.zip — Magic Plus\n• kof2002.zip — gráficos y sonido\n• neogeo.zip — BIOS\n\n"
-                    + "Se reconocen por su contenido, aunque tengan otro nombre. "
-                    + "La app no incluye juegos ni BIOS.", 15, 0xFFD7CCC8);
-            help.setPadding(0, dp(18), 0, 0);
-            list.addView(help);
+            label("Agrega tus archivos .zip sin descomprimir:\nkf2k2mp.zip (juego)\nkof2002.zip (gráficos)\n"
+                    + "neogeo.zip (BIOS)\nLa app no incluye juegos.", 13, Retro.WHITE, 0, 10);
         }
-        if (any) card("🌐  Jugar en línea", "Crea una sala o entra a una de la lista",
-                0xFF004D40, 0xFF00897B, v -> online());
-        card("＋  Agregar archivos", "Puedes elegir varios a la vez", 0xFF283593, 0xFF1565C0, v -> pick());
-        if (RomSets.hasConsoleBios(roms())) {
-            boolean console = prefs.getBoolean("console", false);
-            card(console ? "Modo consola" : "Modo arcade",
-                    console ? "Sin monedas. Toca para cambiar." : "Usa MONEDA y luego START. Toca para cambiar.",
-                    0xFF263238, 0xFF37474F, v -> {
-                        prefs.edit().putBoolean("console", !console).apply();
-                        show();
-                    });
-        }
-        card("Acerca de", "FinalBurn Neo y su licencia", 0xFF212121, 0xFF303030, v -> about());
+        if (any) button("2 JUGADORES EN LÍNEA", "A distancia o en tu Wi-Fi", 0xFF146B73, Retro.CYAN,
+                () -> go(Screen.ONLINE));
+        button("+ AGREGAR ARCHIVOS", null, 0xFF2E3A9E, Retro.CYAN, this::pick);
+        button("⚙ AJUSTES", null, 0xFF3B2D86, Retro.PINK, () -> go(Screen.SETTINGS));
+        button("ACERCA DE", null, 0xFF1B1340, 0xFF6D63A8, this::about);
     }
 
     private void play(RomSets.Game g, String missing) {
@@ -138,11 +167,66 @@ public class MainActivity extends Activity {
             startActivity(i);
             return;
         }
-        new AlertDialog.Builder(this).setTitle(g.title).setMessage(missing)
-                .setPositiveButton("Agregar archivos", (d, w) -> pick())
-                .setNegativeButton("Intentar de todos modos", (d, w) -> startActivity(i))
-                .show();
+        Retro.dialog(this, "FALTAN ARCHIVOS", new Retro.Text(this, missing, 13, Retro.WHITE, 0, false),
+                new String[] {"AGREGAR", "INTENTAR IGUAL"}, n -> {
+                    if (n == 0) pick();
+                    else startActivity(i);
+                }, null);
     }
+
+    // ---------- Ajustes ----------
+
+    private void option(String title, String value, String help, Runnable change) {
+        button(title + ": " + value, help, 0xFF2A1F63, Retro.CYAN, () -> {
+            change.run();
+            go(Screen.SETTINGS);
+        });
+    }
+
+    private void cycle(String key, int current, String[] names) {
+        settings.set(key, (current + 1) % names.length);
+    }
+
+    private void toggle(String key, boolean fallback) {
+        settings.set(key, !settings.flag(key, fallback));
+    }
+
+    private static String yes(boolean b) { return b ? "SÍ" : "NO"; }
+
+    private void settingsScreen() {
+        label("AJUSTES", 34, Retro.YELLOW, Retro.PINK, 0);
+        label("Toca para cambiar", 12, Retro.DIM, 0, 0);
+
+        label("— IMAGEN —", 16, Retro.PINK, 0, 14);
+        option("PANTALLA", Settings.SCREEN[settings.screen()], null,
+                () -> cycle("screen", settings.screen(), Settings.SCREEN));
+        option("SUAVIZADO", yes(settings.flag("smooth", false)), "Quita los píxeles duros",
+                () -> toggle("smooth", false));
+        option("LÍNEAS CRT", yes(settings.flag("scanlines", false)), "Como un monitor de arcade",
+                () -> toggle("scanlines", false));
+
+        label("— CONTROLES —", 16, Retro.PINK, 0, 14);
+        option("BOTONES", Settings.SIZE[settings.size()], null,
+                () -> cycle("size", settings.size(), Settings.SIZE));
+        option("TRANSPARENCIA", Settings.OPACITY[settings.opacity()], null,
+                () -> cycle("opacity", settings.opacity(), Settings.OPACITY));
+        option("COMBOS", yes(settings.flag("macros", true)), "Botones AB, CD, ABC y BCD",
+                () -> toggle("macros", true));
+        option("VIBRACIÓN", yes(settings.flag("vibrate", true)), null, () -> toggle("vibrate", true));
+
+        label("— SONIDO Y JUEGO —", 16, Retro.PINK, 0, 14);
+        option("VOLUMEN", Settings.VOLUME[settings.volume()], null,
+                () -> cycle("volume", settings.volume(), Settings.VOLUME));
+        if (RomSets.hasConsoleBios(roms())) {
+            boolean console = settings.flag("console", false);
+            option("MODO", console ? "CONSOLA" : "ARCADE",
+                    console ? "Sin monedas (solo 1 teléfono)" : "MONEDA y luego START",
+                    () -> toggle("console", false));
+        }
+        back();
+    }
+
+    // ---------- En linea ----------
 
     private List<RomSets.Game> readyGames() {
         List<RomSets.Game> ready = new ArrayList<>();
@@ -151,135 +235,165 @@ public class MainActivity extends Activity {
         return ready;
     }
 
-    private static String[] titles(List<RomSets.Game> games) {
-        String[] out = new String[games.size()];
-        for (int i = 0; i < out.length; i++) out[i] = games.get(i).title;
-        return out;
-    }
-
-    private void message(String title, String text) {
-        new AlertDialog.Builder(this).setTitle(title).setMessage(text)
-                .setPositiveButton("Entendido", null).show();
-    }
-
-    private void online() {
-        if (readyGames().isEmpty()) {
-            message("Jugar en línea", "Primero completa los archivos del juego.");
-            return;
-        }
-        String[] items = {"Ver salas", "Crear sala", "Entrar con IP", "¿Cómo conectarnos?"};
-        new AlertDialog.Builder(this).setTitle("Jugar en línea").setItems(items, (d, i) -> {
-            if (i == 0) rooms();
-            else if (i == 1) chooseGame(this::create);
-            else if (i == 2) chooseGame(this::join);
-            else message("Cómo conectarse", "Misma red Wi-Fi (o el punto de acceso de un teléfono): uno "
-                    + "toca “Crear sala” y el otro “Ver salas”.\n\n"
-                    + "A distancia: instalen los dos una VPN de red privada como Tailscale o ZeroTier, "
-                    + "entren a la misma red y usen “Entrar con IP” (la lista puede no ver la VPN).\n\n"
-                    + "Los dos necesitan la misma versión de la app y los mismos archivos.");
-        }).show();
-    }
-
-    private void chooseGame(java.util.function.Consumer<RomSets.Game> then) {
-        List<RomSets.Game> ready = readyGames();
-        if (ready.size() == 1) then.accept(ready.get(0));
-        else new AlertDialog.Builder(this).setTitle("¿Qué juego?")
-                .setItems(titles(ready), (d, i) -> then.accept(ready.get(i))).show();
-    }
-
-    private void create(RomSets.Game g) {
-        EditText input = new EditText(this);
-        input.setSingleLine(true);
-        input.setFilters(new InputFilter[] {new InputFilter.LengthFilter(24)});
-        input.setText(prefs.getString("room", "Sala de " + Build.MODEL));
-        new AlertDialog.Builder(this).setTitle("Nombre de tu sala").setView(input)
-                .setPositiveButton("Abrir sala", (d, w) -> {
-                    String name = input.getText().toString().trim();
-                    if (name.isEmpty()) name = "Sala de " + Build.MODEL;
-                    prefs.edit().putString("room", name).apply();
-                    startActivity(new Intent(this, GameActivity.class).putExtra("game", g.id)
-                            .putExtra("online", "host").putExtra("room", name));
-                })
-                .setNegativeButton("Cancelar", null).show();
-    }
-
-    /** Lista en vivo de las salas abiertas en la red. */
-    private void rooms() {
-        List<Lobby.Room> found = new ArrayList<>();
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1);
-        ListView view = new ListView(this);
-        view.setAdapter(adapter);
-        TextView empty = text("Buscando salas…\nEl otro jugador debe tocar “Crear sala” "
-                + "y estar en tu misma red.", 15, 0xFFD7CCC8);
-        empty.setPadding(dp(24), dp(16), dp(24), dp(16));
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.addView(empty);
-        box.addView(view);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Salas disponibles").setView(box)
-                .setNegativeButton("Cerrar", null).create();
-
-        Lobby search;
-        try {
-            search = Lobby.search(list -> runOnUiThread(() -> {
-                found.clear();
-                found.addAll(list);
-                adapter.clear();
-                for (Lobby.Room r : list) adapter.add("🎮  " + r.name + "\n" + title(r.game));
-                empty.setVisibility(list.isEmpty() ? View.VISIBLE : View.GONE);
-            }));
-        } catch (IOException e) {
-            message("Salas", "No se pudo buscar en la red.");
-            return;
-        }
-        view.setOnItemClickListener((parent, v, i, id) -> {
-            if (i >= found.size()) return;
-            Lobby.Room r = found.get(i);
-            dialog.dismiss();
-            for (RomSets.Game g : readyGames()) {
-                if (g.id.equals(r.game)) {
-                    startActivity(new Intent(this, GameActivity.class).putExtra("game", g.id)
-                            .putExtra("online", "join").putExtra("address", r.address));
-                    return;
-                }
-            }
-            message("Te falta el juego", "Esa sala usa " + title(r.game) + ". Agrega sus archivos primero.");
-        });
-        dialog.setOnDismissListener(d -> {
-            search.close();
-            roomsDialog = null;
-        });
-        roomsDialog = dialog;
-        dialog.show();
-    }
-
     private static String title(String id) {
         for (RomSets.Game g : RomSets.GAMES)
             if (g.id.equals(id)) return g.title;
-        return id;
+        return "Juego desconocido";
     }
 
-    // Al salir de la pantalla se cierra la lista para no seguir buscando
-    @Override protected void onStop() {
-        super.onStop();
-        if (roomsDialog != null) roomsDialog.dismiss();
+    private void online() {
+        label("EN LÍNEA", 34, Retro.YELLOW, Retro.PINK, 0);
+        label("Uno crea la sala y el otro la elige", 13, Retro.CYAN, 0, 4);
+        button("VER SALAS", "Entrar a la sala de tu amigo", 0xFF146B73, Retro.CYAN, () -> go(Screen.ROOMS));
+        button("CREAR SALA", "Tú eres el jugador 1", 0xFFA8174F, Retro.YELLOW, () -> chooseGame(g -> {
+            chosen = g;
+            go(Screen.CREATE);
+        }));
+        button("ENTRAR CON IP", "Opción avanzada", 0xFF2A1F63, 0xFF6D63A8, () -> chooseGame(this::joinByIp));
+        label("Los dos necesitan esta misma versión de la app y los mismos archivos del juego.",
+                12, Retro.DIM, 0, 14);
+        back();
     }
 
-    private void join(RomSets.Game g) {
-        EditText input = new EditText(this);
-        input.setHint("192.168.1.20");
-        input.setSingleLine(true);
-        input.setText(prefs.getString("address", ""));
-        new AlertDialog.Builder(this).setTitle("IP del anfitrión").setView(input)
-                .setPositiveButton("Conectar", (d, w) -> {
-                    String address = input.getText().toString().trim();
-                    if (address.isEmpty()) return;
-                    prefs.edit().putString("address", address).apply();
-                    startActivity(new Intent(this, GameActivity.class).putExtra("game", g.id)
-                            .putExtra("online", "join").putExtra("address", address));
-                })
-                .setNegativeButton("Cancelar", null).show();
+    private void chooseGame(Consumer<RomSets.Game> then) {
+        List<RomSets.Game> ready = readyGames();
+        if (ready.isEmpty()) {
+            Retro.message(this, "UPS", "Primero completa los archivos del juego.");
+        } else if (ready.size() == 1) {
+            then.accept(ready.get(0));
+        } else {
+            String[] titles = new String[ready.size()];
+            for (int i = 0; i < titles.length; i++) titles[i] = ready.get(i).title;
+            Retro.dialog(this, "¿QUÉ JUEGO?", null, titles, i -> then.accept(ready.get(i)), null);
+        }
     }
+
+    private void create() {
+        if (chosen == null) {
+            go(Screen.ONLINE);
+            return;
+        }
+        label("CREAR SALA", 34, Retro.YELLOW, Retro.PINK, 0);
+        label(chosen.title, 13, Retro.CYAN, 0, 0);
+        label("Nombre de la sala (lo ven otros)", 12, Retro.DIM, 0, 14);
+        EditText name = Retro.field(this, settings.get("room", "Sala de " + Build.MODEL), "Mi sala", 24);
+        list.addView(name, Retro.gap(this, 6));
+        label("Contraseña (dísela a tu amigo)", 12, Retro.DIM, 0, 14);
+        EditText password = Retro.field(this, settings.get("password", ""), "mínimo 4 caracteres", 24);
+        list.addView(password, Retro.gap(this, 6));
+
+        button("ABRIR POR INTERNET", "Tu amigo está en otra casa", 0xFFA8174F, Retro.YELLOW, () -> {
+            String pass = password.getText().toString().trim();
+            if (pass.length() < 4) {
+                Retro.message(this, "CONTRASEÑA", "Escribe al menos 4 caracteres.");
+                return;
+            }
+            settings.set("password", pass);
+            host("host-net", name, pass);
+        });
+        button("ABRIR EN MI WI-FI", "Los dos en la misma red, sin contraseña", 0xFF146B73, Retro.CYAN,
+                () -> host("host", name, ""));
+        back();
+    }
+
+    private void host(String mode, EditText input, String password) {
+        String name = input.getText().toString().trim();
+        if (name.isEmpty()) name = "Sala de " + Build.MODEL;
+        settings.set("room", name);
+        screen = Screen.ONLINE;
+        startActivity(new Intent(this, GameActivity.class).putExtra("game", chosen.id)
+                .putExtra("online", mode).putExtra("room", name).putExtra("password", password));
+    }
+
+    private void rooms() {
+        label("SALAS", 34, Retro.YELLOW, Retro.PINK, 0);
+        roomStatus = label("Buscando…", 13, Retro.CYAN, 0, 4);
+        roomList = Retro.column(this);
+        list.addView(roomList, Retro.gap(this, 0));
+        back();
+
+        lanRooms = new ArrayList<>();
+        netRooms = new ArrayList<>();
+        netOk = true;
+        roomKey = null;
+        try {
+            lanSearch = Lobby.search(found -> runOnUiThread(() -> {
+                lanRooms = found;
+                showRooms();
+            }));
+        } catch (IOException ignored) { }
+        netSearch = Relay.browse(found -> runOnUiThread(() -> {
+            netOk = found != null;
+            netRooms = found == null ? new ArrayList<>() : found;
+            showRooms();
+        }));
+    }
+
+    private void showRooms() {
+        if (screen != Screen.ROOMS || netSearch == null) return;
+        StringBuilder key = new StringBuilder();
+        for (Lobby.Room r : lanRooms) key.append(r.address).append(r.name).append(';');
+        for (Relay.Room r : netRooms) key.append(r.id).append(';');
+        boolean none = lanRooms.isEmpty() && netRooms.isEmpty();
+        roomStatus.setText(!netOk && none ? "Sin conexión con el servidor de salas. Revisa tu internet."
+                : none ? "Buscando… Tu amigo debe abrir una sala." : "Toca una sala para entrar");
+        // Solo se redibuja si cambia la lista, para no perder el toque
+        if (key.toString().equals(roomKey)) return;
+        roomKey = key.toString();
+        roomList.removeAllViews();
+        for (Lobby.Room r : lanRooms) {
+            roomList.addView(Retro.button(this, r.name, "Wi-Fi · " + title(r.game), 0xFF146B73, Retro.CYAN,
+                    () -> enter(r.game, "join", i -> i.putExtra("address", r.address))), Retro.gap(this, 10));
+        }
+        for (Relay.Room r : netRooms) {
+            roomList.addView(Retro.button(this, r.name, "Internet · " + title(r.game), 0xFF3B2D86, Retro.PINK,
+                    () -> askPassword(r)), Retro.gap(this, 10));
+        }
+    }
+
+    private void askPassword(Relay.Room r) {
+        EditText input = Retro.field(this, "", "contraseña", 24);
+        Retro.dialog(this, r.name, input, new String[] {"ENTRAR", "CANCELAR"}, n -> {
+            if (n != 0) return;
+            String pass = input.getText().toString().trim();
+            enter(r.game, "join-net", i -> i.putExtra("server", r.server).putExtra("room", r.id)
+                    .putExtra("password", pass));
+        }, null);
+    }
+
+    private void enter(String gameId, String mode, Consumer<Intent> extras) {
+        for (RomSets.Game g : readyGames()) {
+            if (!g.id.equals(gameId)) continue;
+            Intent i = new Intent(this, GameActivity.class).putExtra("game", g.id).putExtra("online", mode);
+            extras.accept(i);
+            screen = Screen.ONLINE;
+            startActivity(i);
+            return;
+        }
+        Retro.message(this, "TE FALTA EL JUEGO", "Esa sala usa " + title(gameId) + ". Agrega sus archivos.");
+    }
+
+    private void joinByIp(RomSets.Game g) {
+        EditText input = Retro.field(this, settings.get("address", ""), "192.168.1.20", 40);
+        Retro.dialog(this, "IP DEL ANFITRIÓN", input, new String[] {"CONECTAR", "CANCELAR"}, n -> {
+            String address = input.getText().toString().trim();
+            if (n != 0 || address.isEmpty()) return;
+            settings.set("address", address);
+            startActivity(new Intent(this, GameActivity.class).putExtra("game", g.id)
+                    .putExtra("online", "join").putExtra("address", address));
+        }, null);
+    }
+
+    private void stopSearch() {
+        if (lanSearch != null) lanSearch.close();
+        lanSearch = null;
+        Relay old = netSearch;
+        netSearch = null;
+        // Cerrar una conexion cifrada usa la red: fuera del hilo de la interfaz
+        if (old != null) new Thread(old::close).start();
+    }
+
+    // ---------- Archivos ----------
 
     private void about() {
         String license;
@@ -290,10 +404,12 @@ public class MainActivity extends Activity {
         } catch (IOException e) {
             license = "https://github.com/libretro/FBNeo/blob/master/src/license.txt";
         }
-        new AlertDialog.Builder(this).setTitle("KOF Hub")
-                .setMessage("Usa el emulador FinalBurn Neo (https://github.com/libretro/FBNeo). "
-                        + "Gratis y sin fines de lucro.\n\n" + license)
-                .setPositiveButton("Cerrar", null).show();
+        android.widget.TextView text = new android.widget.TextView(this);
+        text.setText("Usa el emulador FinalBurn Neo (https://github.com/libretro/FBNeo). "
+                + "Gratis y sin fines de lucro.\n\n" + license);
+        text.setTextColor(Retro.WHITE);
+        text.setTextSize(12);
+        Retro.dialog(this, "KOF HUB", text, new String[] {"CERRAR"}, null, null);
     }
 
     private void pick() {
@@ -314,8 +430,8 @@ public class MainActivity extends Activity {
         else if (data.getData() != null) uris.add(data.getData());
         if (uris.isEmpty()) return;
 
-        AlertDialog wait = new AlertDialog.Builder(this).setMessage("Copiando archivos…")
-                .setCancelable(false).show();
+        Dialog wait = Retro.dialog(this, "COPIANDO…", null, new String[0], null, null);
+        wait.setCancelable(false);
         File dir = roms();
         new Thread(() -> {
             StringBuilder report = new StringBuilder();
@@ -323,13 +439,11 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 wait.dismiss();
-                show();
-                new AlertDialog.Builder(this).setMessage(report.toString().trim())
-                        .setPositiveButton("Entendido", null).show();
+                go(Screen.HOME);
+                Retro.message(this, "ARCHIVOS", report.toString().trim());
             });
         }).start();
     }
-
     private String add(Uri uri, File dir) {
         String name = uri.getLastPathSegment();
         try (Cursor c = getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {

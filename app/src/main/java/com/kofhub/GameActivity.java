@@ -1,8 +1,7 @@
 package com.kofhub;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.SharedPreferences;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -36,10 +35,12 @@ import java.util.List;
 public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private SurfaceView screen;
     private PadView pad;
-    private SharedPreferences prefs;
+    private Settings settings;
     private Thread thread;
     private volatile boolean running = true, resumed, menuOpen, surfaceReady;
-    private volatile boolean stretch, smooth;
+    private volatile boolean smooth, scanlines;
+    private volatile int screenMode;
+    private volatile float volume = 1f;
     private volatile int saveSlot, loadSlot;
     private String game;
 
@@ -63,15 +64,14 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         game = getIntent().getStringExtra("game");
         online = getIntent().getStringExtra("online");
         connecting = online != null;
-        prefs = getSharedPreferences("kof", MODE_PRIVATE);
-        stretch = prefs.getBoolean("stretch", false);
-        smooth = prefs.getBoolean("smooth", false);
+        settings = new Settings(this);
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0xFF000000);
         screen = new SurfaceView(this);
         screen.getHolder().addCallback(this);
         pad = new PadView(this, this::showMenu);
+        applySettings();
         root.addView(screen);
         root.addView(pad);
         status = new TextView(this);
@@ -86,6 +86,14 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
         thread = new Thread(this::emulate, "emulador");
         thread.start();
+    }
+
+    private void applySettings() {
+        screenMode = settings.screen();
+        smooth = settings.flag("smooth", false);
+        scanlines = settings.flag("scanlines", false);
+        volume = settings.volume() / 4f;
+        pad.apply(settings);
     }
 
     private File dir(String name) {
@@ -110,15 +118,25 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         runOnUiThread(() -> {
             if (isFinishing()) return;
             status.setVisibility(View.GONE);
-            new AlertDialog.Builder(this).setMessage(text).setCancelable(false)
-                    .setPositiveButton("Salir", (d, w) -> finish()).show();
+            Retro.dialog(this, "ERROR", new Retro.Text(this, text, 13, Retro.WHITE, 0, false),
+                    new String[] {"SALIR"}, null, this::finish);
         });
     }
 
     /** Espera al otro jugador (anfitrion) o se conecta a el (invitado). */
     private NetPlay connect() throws IOException {
-        boolean host = online.equals("host");
-        if (host) {
+        boolean host = online.startsWith("host");
+        Intent intent = getIntent();
+        String password = intent.getStringExtra("password");
+        if (online.equals("host-net")) {
+            status("Sala “" + intent.getStringExtra("room") + "” en internet\nContraseña: " + password
+                    + "\n\nEsperando a tu amigo…\nAtrás para cancelar");
+            socket = Relay.host(intent.getStringExtra("room"), game, password, () -> running);
+        } else if (online.equals("join-net")) {
+            status("Entrando a la sala…");
+            socket = Relay.join(intent.getStringExtra("server"), intent.getStringExtra("room"), password,
+                    () -> running);
+        } else if (host) {
             status("Sala “" + getIntent().getStringExtra("room") + "” abierta\nEsperando al jugador 2…\n\n" + NetInfo.addresses()
                     + "\n\nAtrás para cancelar");
             server = new ServerSocket();
@@ -180,7 +198,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         Core.setNetplay(net != null);
         boolean ok = Core.load("libfbneo.so", new File(dir("roms"), game + ".zip").getPath(),
                 dir("system").getPath(), saves.getPath(),
-                net == null && prefs.getBoolean("console", false) ? "AES_EUR" : "DIPSWITCH");
+                net == null && settings.flag("console", false) ? "AES_EUR" : "DIPSWITCH");
         if (!ok) {
             fail("No se pudo cargar el juego. Revisa los archivos.");
             return;
@@ -219,6 +237,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         Paint paint = new Paint();
         RectF dst = new RectF();
         long next = System.nanoTime();
+        float applied = -1;
         int[] both = new int[2];
 
         while (running) {
@@ -251,6 +270,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 p2 = both[1];
             }
             int n = Core.run(p1, p2, audio);
+            if (applied != volume) track.setVolume(applied = volume);
 
             int size = Core.size(), w = size >> 16, h = size & 0xFFFF;
             if (bitmap == null || bitmap.getWidth() != w || bitmap.getHeight() != h)
@@ -273,6 +293,9 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         Core.unload();
     }
 
+    private final Paint shade = new Paint();
+    { shade.setColor(0x66000000); }
+
     private void draw(Bitmap bitmap, Paint paint, RectF dst) {
         SurfaceHolder holder = screen.getHolder();
         Canvas canvas;
@@ -280,14 +303,28 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         if (canvas == null) return;
         float cw = canvas.getWidth(), ch = canvas.getHeight();
         float w = cw, h = ch;
-        if (!stretch) {
+        int mode = screenMode;
+        if (mode != 1) {
             float aspect = Core.aspect();
             if (cw / ch > aspect) w = ch * aspect; else h = cw / aspect;
+        }
+        if (mode == 2) {
+            // Cada pixel del juego ocupa el mismo numero entero de pixeles
+            int k = Math.max(1, (int) Math.min(cw / bitmap.getWidth(), ch / bitmap.getHeight()));
+            w = bitmap.getWidth() * k;
+            h = bitmap.getHeight() * k;
         }
         dst.set((cw - w) / 2, (ch - h) / 2, (cw + w) / 2, (ch + h) / 2);
         paint.setFilterBitmap(smooth);
         canvas.drawColor(0xFF000000);
         canvas.drawBitmap(bitmap, null, dst, paint);
+        if (scanlines) {
+            float row = dst.height() / bitmap.getHeight();
+            for (int y = 0; y < bitmap.getHeight(); y++) {
+                float top = dst.top + y * row;
+                canvas.drawRect(dst.left, top + row * .6f, dst.right, top + row, shade);
+            }
+        }
         holder.unlockCanvasAndPost(canvas);
     }
 
@@ -301,35 +338,54 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         menuOpen = true;
         List<String> items = new ArrayList<>();
         List<Runnable> actions = new ArrayList<>();
-        items.add("Continuar");
+        // Las opciones de imagen y sonido vuelven a abrir el menu
+        boolean[] again = {false};
+        items.add("CONTINUAR");
         actions.add(() -> { });
         // En linea no hay estados: desincronizarian a los dos jugadores
         if (online == null) {
-            for (int i = 1; i <= 3; i++) {
-                final int n = i;
-                items.add("Guardar estado " + n);
-                actions.add(() -> saveSlot = n);
-            }
-            for (int i = 1; i <= 3; i++) {
-                final int n = i;
-                items.add("Cargar estado " + n);
-                actions.add(() -> loadSlot = n);
-            }
+            items.add("GUARDAR PARTIDA");
+            actions.add(() -> slots(true));
+            items.add("CARGAR PARTIDA");
+            actions.add(() -> slots(false));
         }
-        items.add(stretch ? "Pantalla: estirada (cambiar)" : "Pantalla: original 4:3 (cambiar)");
-        actions.add(() -> prefs.edit().putBoolean("stretch", stretch = !stretch).apply());
-        items.add(smooth ? "Imagen: suave (cambiar)" : "Imagen: píxel nítido (cambiar)");
-        actions.add(() -> prefs.edit().putBoolean("smooth", smooth = !smooth).apply());
-        items.add("Salir del juego");
+        items.add("PANTALLA: " + Settings.SCREEN[screenMode]);
+        actions.add(() -> change("screen", (screenMode + 1) % Settings.SCREEN.length, again));
+        items.add("SUAVIZADO: " + (smooth ? "SÍ" : "NO"));
+        actions.add(() -> change("smooth", !smooth, again));
+        items.add("LÍNEAS CRT: " + (scanlines ? "SÍ" : "NO"));
+        actions.add(() -> change("scanlines", !scanlines, again));
+        items.add("BOTONES: " + Settings.SIZE[settings.size()]);
+        actions.add(() -> change("size", (settings.size() + 1) % Settings.SIZE.length, again));
+        items.add("VOLUMEN: " + Settings.VOLUME[settings.volume()]);
+        actions.add(() -> change("volume", (settings.volume() + 1) % Settings.VOLUME.length, again));
+        items.add("SALIR DEL JUEGO");
         actions.add(this::finish);
-        new AlertDialog.Builder(this)
-                .setTitle("Pausa")
-                .setItems(items.toArray(new String[0]), (d, i) -> actions.get(i).run())
-                .setOnDismissListener(d -> {
-                    menuOpen = false;
-                    hideBars();
-                })
-                .show();
+        Retro.dialog(this, "PAUSA", null, items.toArray(new String[0]), i -> actions.get(i).run(), () -> {
+            menuOpen = false;
+            hideBars();
+            if (again[0]) screen.post(this::showMenu);
+        });
+    }
+
+    private void change(String key, Object value, boolean[] again) {
+        settings.set(key, value);
+        applySettings();
+        again[0] = true;
+    }
+
+    private void slots(boolean save) {
+        screen.post(() -> {
+            menuOpen = true;
+            Retro.dialog(this, save ? "GUARDAR EN" : "CARGAR DE", null,
+                    new String[] {"RANURA 1", "RANURA 2", "RANURA 3", "CANCELAR"}, i -> {
+                        if (i > 2) return;
+                        if (save) saveSlot = i + 1; else loadSlot = i + 1;
+                    }, () -> {
+                        menuOpen = false;
+                        hideBars();
+                    });
+        });
     }
 
     // ---------- Mando físico (hasta 2 jugadores) ----------

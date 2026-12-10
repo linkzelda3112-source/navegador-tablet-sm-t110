@@ -37,12 +37,31 @@ final class PadView extends View {
     private volatile int held;
     private float stickX, stickY, stickR, knobX, knobY;
     private final Runnable onMenu;
+    private float scale = 1f;
+    private int alpha = 0x78;
+    private boolean macros = true, vibrate = true;
 
     PadView(Context context, Runnable onMenu) {
         super(context);
         this.onMenu = onMenu;
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setFakeBoldText(true);
+        paint.setTypeface(android.graphics.Typeface.MONOSPACE);
+    }
+
+    /** Aplica los ajustes de controles. */
+    void apply(Settings s) {
+        scale = new float[] {.85f, 1f, 1.15f}[s.size()];
+        alpha = new int[] {0x48, 0x80, 0xC0}[s.opacity()];
+        macros = s.flag("macros", true);
+        vibrate = s.flag("vibrate", true);
+        release();
+        if (getWidth() > 0) layoutButtons(getWidth(), getHeight());
+        invalidate();
+    }
+
+    private boolean visible(int i) {
+        return macros || i < 4 || i > 7;
     }
 
     /** Botones pulsados; incluye toques mas cortos que un cuadro. */
@@ -52,7 +71,11 @@ final class PadView extends View {
 
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
-        float u = h / 10f;
+        layoutButtons(w, h);
+    }
+
+    private void layoutButtons(int w, int h) {
+        float top = h / 10f, u = top * scale;
         stickR = 1.9f * u;
         stickX = knobX = 2.6f * u;
         stickY = knobY = h - 2.8f * u;
@@ -64,28 +87,45 @@ final class PadView extends View {
         place(5, w - 3.7f * u, h - 4.7f * u, .6f * u);
         place(6, w - 1.7f * u, h - 5.0f * u, .6f * u);
         place(7, w - 1.7f * u, h - 6.5f * u, .6f * u);
-        place(8, 1.2f * u, 1.0f * u, .6f * u);
-        place(9, w - 1.2f * u, 1.0f * u, .6f * u);
-        place(10, 1.2f * u, 2.5f * u, .55f * u);
+        place(8, 1.2f * top, 1.0f * top, .6f * top);
+        place(9, w - 1.2f * top, 1.0f * top, .6f * top);
+        place(10, 1.2f * top, 2.5f * top, .55f * top);
     }
 
     private void place(int i, float x, float y, float r) {
         buttons[i].x = x; buttons[i].y = y; buttons[i].r = r;
     }
 
+    private int fade(int color, int a) {
+        return (color & 0x00FFFFFF) | (a << 24);
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
-        paint.setColor(0x40FFFFFF);
+        boolean moving = (held & (Core.UP | Core.DOWN | Core.LEFT | Core.RIGHT)) != 0;
+        // Palanca de arcade: base oscura, aro cian y bola roja
+        paint.setColor(fade(Retro.CYAN, alpha / 2));
         canvas.drawCircle(stickX, stickY, stickR, paint);
-        paint.setColor((held & (Core.UP | Core.DOWN | Core.LEFT | Core.RIGHT)) != 0 ? 0xD0FFFFFF : 0x90FFFFFF);
-        canvas.drawCircle(knobX, knobY, stickR * .42f, paint);
-        for (Button b : buttons) {
+        paint.setColor(fade(Retro.NIGHT, alpha));
+        canvas.drawCircle(stickX, stickY, stickR * .9f, paint);
+        paint.setColor(fade(Retro.RED, moving ? 0xF0 : alpha + 0x20));
+        canvas.drawCircle(knobX, knobY, stickR * .45f, paint);
+        paint.setColor(fade(0xFFFFFF, alpha));
+        canvas.drawCircle(knobX - stickR * .14f, knobY - stickR * .14f, stickR * .1f, paint);
+        for (int i = 0; i < buttons.length; i++) {
+            if (!visible(i)) continue;
+            Button b = buttons[i];
             boolean on = b.mask != 0 && (held & b.mask) == b.mask;
-            paint.setColor((b.color & 0x00FFFFFF) | (on ? 0xF0000000 : 0x78000000));
-            canvas.drawCircle(b.x, b.y, b.r, paint);
-            paint.setColor(0xFFFFFFFF);
-            paint.setTextSize(b.label.length() > 3 ? b.r * .45f : b.r * .75f);
-            canvas.drawText(b.label, b.x, b.y + paint.getTextSize() * .35f, paint);
+            float sink = on ? b.r * .1f : 0;
+            paint.setColor(fade(0x000000, alpha));
+            canvas.drawCircle(b.x, b.y + b.r * .12f, b.r, paint);
+            paint.setColor(fade(b.color, on ? 0xF0 : alpha));
+            canvas.drawCircle(b.x, b.y + sink, b.r * .92f, paint);
+            paint.setColor(fade(0xFFFFFF, alpha / 3));
+            canvas.drawCircle(b.x - b.r * .3f, b.y - b.r * .38f + sink, b.r * .18f, paint);
+            paint.setColor(fade(0xFFFFFF, Math.min(255, alpha + 0x70)));
+            paint.setTextSize(b.label.length() > 3 ? b.r * .42f : b.r * .7f);
+            canvas.drawText(b.label, b.x, b.y + paint.getTextSize() * .35f + sink, paint);
         }
     }
 
@@ -116,8 +156,9 @@ final class PadView extends View {
                 knobY = stickY + dy * k;
                 continue;
             }
-            for (Button b : buttons) {
-                if (Math.hypot(x - b.x, y - b.y) > b.r * 1.2f) continue;
+            for (int n = 0; n < buttons.length; n++) {
+                Button b = buttons[n];
+                if (!visible(n) || Math.hypot(x - b.x, y - b.y) > b.r * 1.2f) continue;
                 if (b.mask != 0) {
                     mask |= b.mask;
                 } else if ((action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN)
@@ -129,7 +170,7 @@ final class PadView extends View {
             }
         }
         int fresh = mask & ~held;
-        if ((fresh & ~(Core.UP | Core.DOWN | Core.LEFT | Core.RIGHT)) != 0)
+        if (vibrate && (fresh & ~(Core.UP | Core.DOWN | Core.LEFT | Core.RIGHT)) != 0)
             performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
         latched.getAndUpdate(v -> v | fresh);
         held = mask;

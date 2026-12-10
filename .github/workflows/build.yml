@@ -54,6 +54,19 @@ jobs:
           cp core-out/libfbneo.so app/src/main/jniLibs/arm64-v8a/
           cp core-out/FBNEO-LICENSE.txt app/src/main/assets/
 
+      - name: Recuperar la firma
+        id: key
+        uses: actions/cache@v4
+        with:
+          path: ci.keystore
+          key: kofhub-keystore-v1
+
+      - name: Crear la firma (solo la primera vez)
+        if: steps.key.outputs.cache-hit != 'true'
+        run: |
+          keytool -genkeypair -keystore ci.keystore -storetype PKCS12 -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=KOF Hub"
+
       - name: Compilar APK de depuración
         run: |
           chmod +x ./gradlew
@@ -73,7 +86,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: kofhub-${{ github.run_number }}
-          name: KOF Hub 1.2.0 (build ${{ github.run_number }})
+          name: KOF Hub 2.0.0 (build ${{ github.run_number }})
           body: |
             Descarga KOFHub.apk e instálalo (Android 7 o superior, 64 bits).
             No incluye juegos ni BIOS: agrega tus propios archivos desde la app.

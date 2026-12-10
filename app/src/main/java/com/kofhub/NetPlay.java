@@ -19,7 +19,7 @@ import java.util.zip.CRC32;
  */
 final class NetPlay {
     static final int PORT = 7845;
-    private static final int MAGIC = 0x4B4F4648, VERSION = 1;
+    private static final int MAGIC = 0x4B4F4648, VERSION = 2;
     private static final int INPUT = 1, CHECK = 2, STATE = 3;
     private static final int CHECK_EVERY = 600;           // unos 10 segundos
     private static final int MAX_STATE = 32 << 20;
@@ -41,13 +41,15 @@ final class NetPlay {
     private volatile String broken;
     private int frame;
     int resyncs;
+    private long pending = -1;              // huella propia por comparar
+    private int compareAt;
 
     /** Saluda, comprueba que sea el mismo juego y fija el retraso segun la latencia. */
     NetPlay(Socket socket, boolean host, String game) throws IOException {
         this.socket = socket;
         this.host = host;
         socket.setTcpNoDelay(true);
-        socket.setSoTimeout(15000);
+        socket.setSoTimeout(20000);
         in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
         out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
 
@@ -82,7 +84,7 @@ final class NetPlay {
     }
 
     static int delayFor(long roundTripMs) {
-        return (int) Math.max(2, Math.min(12, Math.ceil(roundTripMs / 2.0 / 16.9) + 1));
+        return (int) Math.max(2, Math.min(15, Math.ceil(roundTripMs / 2.0 / 16.9) + 1));
     }
 
     /** El anfitrion manda su estado inicial y el invitado lo carga. Despues empieza la lectura. */
@@ -122,10 +124,18 @@ final class NetPlay {
         out.writeInt(mine);
         out.flush();
 
-        if (frame > 0 && frame % CHECK_EVERY == 0 && !verify(m, alive, waiting)) return false;
+        if (frame > 0 && frame % CHECK_EVERY == 0) {
+            pending = crc(m.save());
+            compareAt = frame + delay + 1;
+            out.writeByte(CHECK);
+            out.writeLong(pending);
+            out.flush();
+        }
 
         Integer theirs = take(remote, alive, waiting);
         if (theirs == null) return false;
+        // La huella del otro viaja antes que esta entrada, asi que ya llego: no hay pausa
+        if (pending >= 0 && frame == compareAt && !verify(m, alive, waiting)) return false;
         int own = local.remove();
         players[0] = host ? own : theirs;
         players[1] = host ? theirs : own;
@@ -133,19 +143,22 @@ final class NetPlay {
         return true;
     }
 
-    /** Compara huellas del estado; si difieren, el anfitrion reenvia el suyo. */
-    private boolean verify(Machine m, BooleanSupplier alive, Consumer<Boolean> waiting) throws IOException {
-        byte[] state = m.save();
+    private static long crc(byte[] state) {
         CRC32 crc = new CRC32();
         if (state != null) crc.update(state);
-        out.writeByte(CHECK);
-        out.writeLong(crc.getValue());
-        out.flush();
+        return crc.getValue();
+    }
+
+    /** Si las huellas difieren, el anfitrion manda su estado de este mismo cuadro. */
+    private boolean verify(Machine m, BooleanSupplier alive, Consumer<Boolean> waiting) throws IOException {
         Long theirs = take(checks, alive, waiting);
         if (theirs == null) return false;
-        if (theirs == crc.getValue()) return true;
+        boolean same = theirs == pending;
+        pending = -1;
+        if (same) return true;
         resyncs++;
         if (host) {
+            byte[] state = m.save();
             if (state != null) sendState(state);
         } else {
             byte[] fresh = take(states, alive, waiting);

@@ -11,3 +11,4 @@
 /app/src/main/jniLibs
 /app/src/main/assets
 /core-out
+/ci.keystore

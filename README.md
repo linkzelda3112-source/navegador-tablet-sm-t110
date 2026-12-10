@@ -21,11 +21,16 @@ Toca **Agregar archivos** y elígelos. Se reconocen por su contenido.
 - Modo arcade: **MONEDA** y luego **START**.
 - Botones A B C D y combinaciones AB, CD, ABC, BCD.
 - Mando: X=A, A=B, Y=C, B=D, L1=AB, R1=CD, R2=ABC, L2=BCD, Select=moneda. Un segundo mando es el jugador 2.
-- **MENÚ**: 3 ranuras de guardado, pantalla 4:3 o estirada, filtro de imagen.
+- **MENÚ**: guardar y cargar (3 ranuras), imagen, tamaño de botones y volumen.
 
 ## Jugar en línea (2 jugadores)
-**Jugar en línea** → uno toca *Crear sala* y el otro *Ver salas* y elige la sala.
-- La lista funciona en la misma Wi-Fi o punto de acceso (UDP 7846).
-- A distancia: VPN de red privada (Tailscale, ZeroTier) y *Entrar con IP* (TCP 7845).
+**2 jugadores en línea** → uno toca *Crear sala* y el otro *Ver salas*.
+- **A distancia:** *Abrir por internet* con contraseña. Usa un servidor MQTT público de pruebas como
+  relevo (EMQX, HiveMQ o Mosquitto). Los datos viajan cifrados con la contraseña; el nombre de la sala
+  es visible. El servicio no tiene garantías.
+- **Misma Wi-Fi:** *Abrir en mi Wi-Fi*, sin contraseña.
 - Misma versión de la app y mismos archivos en los dos. En línea no hay guardado de estados.
-- No cifra ni pide contraseña: crea partida solo en redes de confianza.
+
+## Ajustes
+Pantalla (4:3, estirada o píxel exacto), suavizado, líneas CRT, tamaño y transparencia de botones,
+botones de combos, vibración y volumen.
