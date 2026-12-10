@@ -23,7 +23,11 @@ final class Settings {
     private final Properties values = new Properties();
 
     Settings(Context context) {
-        file = new File(context.getFilesDir(), "ajustes.properties");
+        this(context, "ajustes.properties");
+    }
+
+    Settings(Context context, String name) {
+        file = new File(context.getFilesDir(), name);
         load();
     }
 
@@ -32,6 +36,10 @@ final class Settings {
         try (InputStream in = new FileInputStream(file)) {
             values.load(in);
         } catch (IOException ignored) { }
+    }
+
+    java.util.Set<String> keys() {
+        return values.stringPropertyNames();
     }
 
     String get(String key, String fallback) {

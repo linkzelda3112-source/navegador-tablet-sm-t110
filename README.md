@@ -32,3 +32,11 @@ marcar favorito, buscar carátula o poner tu propia imagen.
 ## Ajustes
 Pantalla (4:3, estirada o píxel exacto), suavizado, líneas CRT, tamaño y transparencia de botones,
 botones de combos, vibración y volumen.
+
+## Perfil y marcador
+Pon tu nombre en **Perfil**. En línea se ve contra quién juegas; toca el marcador (arriba) para anotar el
+resultado: el otro jugador lo confirma y se guarda en los dos teléfonos.
+
+## Carátulas
+**Detalles → Carátula**: buscar en línea, pegar un enlace https, usar una foto del teléfono y elegir el
+ajuste (adaptada, rellenar o estirar).

@@ -19,8 +19,8 @@ import java.util.zip.CRC32;
  */
 final class NetPlay {
     static final int PORT = 7845;
-    private static final int MAGIC = 0x4B4F4648, VERSION = 2;
-    private static final int INPUT = 1, CHECK = 2, STATE = 3;
+    private static final int MAGIC = 0x4B4F4648, VERSION = 3;
+    private static final int INPUT = 1, CHECK = 2, STATE = 3, SCORE = 4;
     private static final int CHECK_EVERY = 600;           // unos 10 segundos
     private static final int MAX_STATE = 32 << 20;
 
@@ -39,13 +39,15 @@ final class NetPlay {
     private final BlockingQueue<byte[]> states = new LinkedBlockingQueue<>();
     private final BlockingQueue<Integer> local = new LinkedBlockingQueue<>();
     private volatile String broken;
+    final String rival;                     // nombre del otro jugador
+    volatile Match.Wire scores;             // quien recibe las anotaciones
     private int frame;
     int resyncs;
     private long pending = -1;              // huella propia por comparar
     private int compareAt;
 
     /** Saluda, comprueba que sea el mismo juego y fija el retraso segun la latencia. */
-    NetPlay(Socket socket, boolean host, String game) throws IOException {
+    NetPlay(Socket socket, boolean host, String game, String name) throws IOException {
         this.socket = socket;
         this.host = host;
         socket.setTcpNoDelay(true);
@@ -56,10 +58,14 @@ final class NetPlay {
         out.writeInt(MAGIC);
         out.writeInt(VERSION);
         out.writeUTF(game);
+        out.writeUTF(name);
         out.flush();
         if (in.readInt() != MAGIC) throw new IOException("El otro lado no es KOF Hub.");
         if (in.readInt() != VERSION) throw new IOException("Actualicen los dos a la misma versión.");
         String other = in.readUTF();
+        String theirName = in.readUTF().replaceAll("[\\p{Cntrl}]", " ").trim();
+        if (theirName.length() > 16) theirName = theirName.substring(0, 16);
+        rival = theirName.isEmpty() ? "Rival" : theirName;
         if (!other.equals(game)) throw new IOException("El otro jugador eligió otro juego: " + other);
 
         if (host) {
@@ -120,16 +126,20 @@ final class NetPlay {
     boolean step(int mine, int[] players, Machine m, BooleanSupplier alive, Consumer<Boolean> waiting)
             throws IOException {
         local.add(mine);
-        out.writeByte(INPUT);
-        out.writeInt(mine);
-        out.flush();
+        synchronized (out) {
+            out.writeByte(INPUT);
+            out.writeInt(mine);
+            out.flush();
+        }
 
         if (frame > 0 && frame % CHECK_EVERY == 0) {
             pending = crc(m.save());
             compareAt = frame + delay + 1;
-            out.writeByte(CHECK);
-            out.writeLong(pending);
-            out.flush();
+            synchronized (out) {
+                out.writeByte(CHECK);
+                out.writeLong(pending);
+                out.flush();
+            }
         }
 
         Integer theirs = take(remote, alive, waiting);
@@ -192,10 +202,24 @@ final class NetPlay {
     }
 
     private void sendState(byte[] state) throws IOException {
-        out.writeByte(STATE);
-        out.writeInt(state.length);
-        out.write(state);
-        out.flush();
+        synchronized (out) {
+            out.writeByte(STATE);
+            out.writeInt(state.length);
+            out.write(state);
+            out.flush();
+        }
+    }
+
+    /** Envia una anotacion del marcador (nunca desde el hilo de la interfaz). */
+    void sendScore(int kind, boolean senderWon) {
+        try {
+            synchronized (out) {
+                out.writeByte(SCORE);
+                out.writeByte(kind);
+                out.writeBoolean(senderWon);
+                out.flush();
+            }
+        } catch (IOException ignored) { }
     }
 
     private byte[] readState() throws IOException {
@@ -213,6 +237,12 @@ final class NetPlay {
                 if (type == INPUT) remote.add(in.readInt() & 0xFFFF);
                 else if (type == CHECK) checks.add(in.readLong());
                 else if (type == STATE) states.add(readState());
+                else if (type == SCORE) {
+                    int kind = in.readByte();
+                    boolean won = in.readBoolean();
+                    Match.Wire listener = scores;
+                    if (listener != null) listener.send(kind, won);
+                }
                 else throw new IOException("Mensaje desconocido");
             }
         } catch (IOException e) {

@@ -148,7 +148,10 @@ final class Carousel extends View {
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(Retro.dp(getContext(), near > .5f ? 3 : 1));
         paint.setColor(near > .5f ? Retro.YELLOW : 0x80FFFFFF);
-        canvas.drawRect(x - w / 2, top, x + w / 2, top + h, paint);
+        RectF art = covers.bounds(items.get(i).id);
+        float k = w / Covers.W;
+        canvas.drawRect(x - w / 2 + art.left * k, top + art.top * k,
+                x - w / 2 + art.right * k, top + art.bottom * k, paint);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xFFFFFFFF);
     }

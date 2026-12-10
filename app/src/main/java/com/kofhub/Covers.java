@@ -17,6 +17,12 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.LruCache;
 import java.io.File;
+import java.util.function.Consumer;
+import java.util.Map;
+import java.util.List;
+import java.util.HashMap;
+import java.util.ArrayList;
+import java.io.ByteArrayOutputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -31,6 +37,14 @@ import java.util.concurrent.Executors;
 /** Caratulas: imagen propia, descargada de libretro-thumbnails o dibujada por la app. */
 final class Covers {
     static final int W = 300, H = 420, MIRROR = 130;
+    static final String[] FIT = {"ADAPTADA", "RELLENAR", "ESTIRAR"};
+    private static final int MAX_BYTES = 8 << 20;
+
+    static final class Found {
+        final String name, url;
+        Bitmap thumb;
+        Found(String name, String url) { this.name = name; this.url = url; }
+    }
     private static final String SITE = "https://thumbnails.libretro.com/FBNeo%20-%20Arcade%20Games/";
 
     private final Context context;
@@ -38,6 +52,9 @@ final class Covers {
     private final Runnable changed;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService finder = Executors.newSingleThreadExecutor();
+    private final Map<String, RectF> bounds = new HashMap<>();
+    private final Map<String, List<String>> index = new HashMap<>();
     private final Set<String> tried = new HashSet<>();
     private final LruCache<String, Bitmap> cache = new LruCache<String, Bitmap>(24 * 1024) {
         @Override protected int sizeOf(String key, Bitmap value) { return value.getByteCount() / 1024; }
@@ -66,10 +83,45 @@ final class Covers {
         return done;
     }
 
+    /** Zona que ocupa la caratula dentro de la caja de W x H. */
+    RectF bounds(String id) {
+        RectF r = bounds.get(id);
+        return r != null ? r : new RectF(0, 0, W, H);
+    }
+
+    int fit(String id) {
+        return Math.floorMod(new Settings(context, "caratulas.properties").number(id, 0), FIT.length);
+    }
+
+    void nextFit(String id) {
+        new Settings(context, "caratulas.properties").set(id, (fit(id) + 1) % FIT.length);
+        forget(id);
+    }
+
     private Bitmap compose(Library.Game g, Bitmap art) {
         Bitmap box = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(box);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        RectF area = new RectF(0, 0, W, H);
+        if (art != null) {
+            int mode = fit(g.id);
+            float aw = art.getWidth(), ah = art.getHeight();
+            if (mode == 0) {
+                // La caja toma la forma de la imagen: sin recortes ni franjas
+                float k = Math.min(W / aw, H / ah);
+                area.set((W - aw * k) / 2, H - ah * k, (W + aw * k) / 2, H);
+                c.drawBitmap(art, null, area, p);
+            } else if (mode == 1) {
+                float k = Math.max(W / aw, H / ah);
+                c.drawBitmap(art, null, new RectF((W - aw * k) / 2, (H - ah * k) / 2,
+                        (W + aw * k) / 2, (H + ah * k) / 2), p);
+            } else {
+                c.drawBitmap(art, null, area, p);
+            }
+            bounds.put(g.id, area);
+            return mirrored(box);
+        }
+        bounds.put(g.id, area);
         int hue = Math.floorMod((g.parent.isEmpty() ? g.id : g.parent).hashCode(), 360);
         int color = android.graphics.Color.HSVToColor(new float[] {hue, .75f, .55f});
         p.setShader(new LinearGradient(0, 0, W, H, color, 0xFF120C2B, Shader.TileMode.CLAMP));
@@ -84,18 +136,7 @@ final class Covers {
         p.setTextAlign(Paint.Align.CENTER);
         c.drawText("KOF HUB · ARCADE", W / 2f, 32, p);
 
-        if (art != null) {
-            // La imagen entera, sin recortarla; un fondo ampliado rellena los huecos
-            float fill = Math.max((float) W / art.getWidth(), (H - 46f) / art.getHeight());
-            float fit = Math.min((float) W / art.getWidth(), (H - 46f) / art.getHeight());
-            c.save();
-            c.clipRect(0, 46, W, H);
-            p.setAlpha(90);
-            c.drawBitmap(art, null, centered(art, fill), p);
-            p.setAlpha(255);
-            c.drawBitmap(art, null, centered(art, fit), p);
-            c.restore();
-        } else {
+        {
             p.setColor(0xFFFFFFFF);
             p.setTextSize(38);
             p.setShadowLayer(6, 3, 3, 0xFF000000);
@@ -118,6 +159,10 @@ final class Covers {
             c.drawText(g.id, W / 2f, H - 24, p);
         }
 
+        return mirrored(box);
+    }
+
+    private static Bitmap mirrored(Bitmap box) {
         Bitmap out = Bitmap.createBitmap(W, H + MIRROR, Bitmap.Config.ARGB_8888);
         Canvas o = new Canvas(out);
         o.drawBitmap(box, 0, 0, null);
@@ -131,12 +176,6 @@ final class Covers {
         fade.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
         o.drawRect(0, H, W, H + MIRROR, fade);
         return out;
-    }
-
-    private static RectF centered(Bitmap art, float k) {
-        float w = art.getWidth() * k, h = art.getHeight() * k;
-        float x = (W - w) / 2, y = 46 + (H - 46 - h) / 2;
-        return new RectF(x, y, x + w, y + h);
     }
 
     private void forget(String id) {
@@ -177,6 +216,79 @@ final class Covers {
                 if (report) android.widget.Toast.makeText(context,
                         found ? "Carátula descargada" : "No encontré carátula en línea",
                         android.widget.Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
+    /** Descarga una imagen (solo https, con limite de tamaño). */
+    private static Bitmap fetch(String url, int maxSide) throws IOException {
+        byte[] data = bytes(url, MAX_BYTES);
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(data, 0, data.length, o);
+        o.inSampleSize = 1;
+        while (Math.max(o.outWidth, o.outHeight) / o.inSampleSize > maxSide) o.inSampleSize *= 2;
+        o.inJustDecodeBounds = false;
+        return BitmapFactory.decodeByteArray(data, 0, data.length, o);
+    }
+
+    private static byte[] bytes(String url, int limit) throws IOException {
+        if (!url.startsWith("https://")) throw new IOException("El enlace debe empezar con https://");
+        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
+        h.setConnectTimeout(8000);
+        h.setReadTimeout(10000);
+        h.setRequestProperty("User-Agent", "KOFHub/2.2");
+        if (h.getResponseCode() != 200) throw new IOException("El sitio respondió " + h.getResponseCode());
+        try (InputStream in = h.getInputStream()) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[1 << 15];
+            for (int n; (n = in.read(buf)) > 0; ) {
+                out.write(buf, 0, n);
+                if (out.size() > limit) throw new IOException("El archivo es demasiado grande");
+            }
+            return out.toByteArray();
+        }
+    }
+
+    /** Busca por palabras en libretro-thumbnails y entrega miniaturas; null = sin conexion. */
+    void search(String query, Consumer<List<Found>> done) {
+        finder.execute(() -> {
+            List<Found> out = new ArrayList<>();
+            boolean reached = false;
+            for (String folder : new String[] {"Named_Boxarts/", "Named_Titles/"}) {
+                try {
+                    List<String> names = index.get(folder);
+                    if (names == null) {
+                        names = Thumbnails.names(new String(bytes(SITE + folder, 6 << 20), "UTF-8"));
+                        index.put(folder, names);
+                    }
+                    reached = true;
+                    for (String name : Thumbnails.match(names, query, 12 - out.size()))
+                        out.add(new Found(name, SITE + folder + Uri.encode(name) + ".png"));
+                } catch (IOException ignored) { }
+                if (out.size() >= 12) break;
+            }
+            for (Found f : out) {
+                try { f.thumb = fetch(f.url, 240); } catch (IOException ignored) { }
+            }
+            List<Found> result = reached ? out : null;
+            main.post(() -> done.accept(result));
+        });
+    }
+
+    /** Pone como caratula la imagen de un enlace; done recibe null o el motivo del fallo. */
+    void fromUrl(String id, String url, Consumer<String> done) {
+        finder.execute(() -> {
+            String error = null;
+            try {
+                if (!save(id, fetch(url, 1200))) error = "Ese enlace no es una imagen.";
+            } catch (IOException | RuntimeException e) {
+                error = e.getMessage() == null ? "No se pudo descargar." : e.getMessage();
+            }
+            String message = error;
+            main.post(() -> {
+                if (message == null) forget(id);
+                done.accept(message);
             });
         });
     }

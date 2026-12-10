@@ -37,7 +37,15 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private PadView pad;
     private Settings settings;
     private Thread thread;
-    private volatile boolean running = true, resumed, menuOpen, surfaceReady;
+    private volatile boolean running = true, resumed, surfaceReady;
+    private volatile int dialogs;           // dialogos abiertos: el juego se pausa
+
+    // Marcador en linea
+    private TextView score;
+    private volatile Match match;
+    private volatile String rival;
+    private final java.util.concurrent.ExecutorService sender =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
     private volatile boolean smooth, scanlines;
     private volatile int screenMode;
     private volatile float volume = 1f;
@@ -82,6 +90,16 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         status.setPadding(32, 24, 32, 24);
         status.setVisibility(View.GONE);
         root.addView(status, new FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER));
+        score = new TextView(this);
+        score.setTextColor(Retro.YELLOW);
+        score.setTextSize(14);
+        score.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+        score.setBackgroundColor(0x90120C2B);
+        score.setPadding(28, 12, 28, 12);
+        score.setVisibility(View.GONE);
+        score.setOnClickListener(v -> askResult());
+        root.addView(score, new FrameLayout.LayoutParams(-2, -2,
+                android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL));
         setContentView(root);
 
         thread = new Thread(this::emulate, "emulador");
@@ -167,7 +185,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         }
         if (!running) throw new IOException("cancelado");
         status("Sincronizando…");
-        return new NetPlay(socket, host, game);
+        String me = new Profile(this).name();
+        return new NetPlay(socket, host, game, me.isEmpty() ? (host ? "Jugador 1" : "Jugador 2") : me);
     }
 
     private static void wipe(File dir) {
@@ -209,6 +228,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             @Override public boolean load(byte[] state) { return Core.setState(state); }
         };
         if (net != null) {
+            startMatch(net);
             try {
                 net.sync(machine, () -> running);
             } catch (IOException e) {
@@ -218,6 +238,11 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             }
             connecting = false;
             status(null);
+            toast("Juegas contra " + net.rival);
+            runOnUiThread(() -> {
+                showScore();
+                score.setVisibility(View.VISIBLE);
+            });
         }
 
         int rate = (int) Math.round(Core.sampleRate());
@@ -241,7 +266,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         int[] both = new int[2];
 
         while (running) {
-            if (!resumed || menuOpen) {
+            if (!resumed || dialogs > 0) {
                 try { Thread.sleep(30); } catch (InterruptedException e) { break; }
                 next = System.nanoTime();
                 continue;
@@ -334,14 +359,17 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     private void showMenu() {
         if (connecting) { finish(); return; }
-        if (menuOpen || isFinishing()) return;
-        menuOpen = true;
+        if (dialogs > 0 || isFinishing()) return;
         List<String> items = new ArrayList<>();
         List<Runnable> actions = new ArrayList<>();
         // Las opciones de imagen y sonido vuelven a abrir el menu
         boolean[] again = {false};
         items.add("CONTINUAR");
         actions.add(() -> { });
+        if (match != null) {
+            items.add("ANOTAR RESULTADO");
+            actions.add(() -> screen.post(this::askResult));
+        }
         // En linea no hay estados: desincronizarian a los dos jugadores
         if (online == null) {
             items.add("GUARDAR PARTIDA");
@@ -361,9 +389,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         actions.add(() -> change("volume", (settings.volume() + 1) % Settings.VOLUME.length, again));
         items.add("SALIR DEL JUEGO");
         actions.add(this::finish);
-        Retro.dialog(this, "PAUSA", null, items.toArray(new String[0]), i -> actions.get(i).run(), () -> {
-            menuOpen = false;
-            hideBars();
+        pause("PAUSA", null, items.toArray(new String[0]), i -> actions.get(i).run(), () -> {
             if (again[0]) screen.post(this::showMenu);
         });
     }
@@ -375,17 +401,76 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     private void slots(boolean save) {
-        screen.post(() -> {
-            menuOpen = true;
-            Retro.dialog(this, save ? "GUARDAR EN" : "CARGAR DE", null,
-                    new String[] {"RANURA 1", "RANURA 2", "RANURA 3", "CANCELAR"}, i -> {
-                        if (i > 2) return;
-                        if (save) saveSlot = i + 1; else loadSlot = i + 1;
-                    }, () -> {
-                        menuOpen = false;
-                        hideBars();
-                    });
-        });
+        screen.post(() -> pause(save ? "GUARDAR EN" : "CARGAR DE", null,
+                new String[] {"RANURA 1", "RANURA 2", "RANURA 3", "CANCELAR"}, i -> {
+                    if (i > 2) return;
+                    if (save) saveSlot = i + 1; else loadSlot = i + 1;
+                }, null));
+    }
+
+    /** Dialogo que pausa el juego mientras esta abierto. */
+    private void pause(String title, String text, String[] options, java.util.function.IntConsumer pick,
+                       Runnable closed) {
+        if (isFinishing()) return;
+        dialogs++;
+        pad.release();
+        Retro.dialog(this, title,
+                text == null ? null : new Retro.Text(this, text, 13, Retro.WHITE, 0, false), options, pick, () -> {
+                    dialogs--;
+                    hideBars();
+                    if (closed != null) closed.run();
+                });
+    }
+
+    // ---------- Marcador ----------
+
+    private void startMatch(NetPlay net) {
+        rival = net.rival;
+        Match m = new Match((kind, won) -> sender.execute(() -> net.sendScore(kind, won)));
+        net.scores = (kind, won) -> runOnUiThread(() -> onScore(m.receive(kind, won)));
+        match = m;
+    }
+
+    private void showScore() {
+        Profile.Rival total = new Profile(this).rival(rival);
+        score.setText("TÚ " + match.wins + " - " + match.losses + " " + rival + "  🏆");
+        score.setContentDescription("Marcador. Historial: " + total.wins + " ganadas, " + total.losses + " perdidas");
+    }
+
+    private void askResult() {
+        if (match == null || dialogs > 0) return;
+        pause("¿QUIÉN GANÓ?", rival + " tendrá que confirmarlo.",
+                new String[] {"GANÉ YO", "GANÓ " + rival, "CANCELAR"}, i -> {
+                    if (i < 2) onScore(match.propose(i == 0));
+                }, null);
+    }
+
+    private void onScore(Match.Event event) {
+        if (isFinishing()) return;
+        switch (event) {
+            case ASK:
+                pause("RESULTADO", rival + " anotó el resultado. Toca CONFIRMAR si es correcto:\n\n"
+                                + (match.peek() ? "GANASTE TÚ" : "GANÓ " + rival),
+                        new String[] {"CONFIRMAR", "NO ES CIERTO"}, i -> onScore(match.answer(i == 0)), null);
+                break;
+            case WIN:
+            case LOSS:
+                new Profile(this).record(rival, event == Match.Event.WIN);
+                toast(event == Match.Event.WIN ? "¡Victoria anotada!" : "Derrota anotada");
+                showScore();
+                break;
+            case WAIT:
+                toast("Esperando que " + rival + " confirme…");
+                break;
+            case REJECTED:
+                toast(rival + " no confirmó el resultado");
+                break;
+            case CONFLICT:
+                toast("No coinciden: no se anotó nada");
+                break;
+            default:
+                break;
+        }
     }
 
     // ---------- Mando físico (hasta 2 jugadores) ----------
@@ -432,7 +517,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             return true;
         }
         int bit = map(e.getKeyCode());
-        if (bit == 0 || menuOpen) return super.dispatchKeyEvent(e);
+        if (bit == 0 || dialogs > 0) return super.dispatchKeyEvent(e);
         int p = player(e.getDeviceId());
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
         if (down) keys[p] |= bit; else keys[p] &= ~bit;
@@ -444,7 +529,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent e) {
-        if (!e.isFromSource(InputDevice.SOURCE_JOYSTICK) || menuOpen) return super.dispatchGenericMotionEvent(e);
+        if (!e.isFromSource(InputDevice.SOURCE_JOYSTICK) || dialogs > 0) return super.dispatchGenericMotionEvent(e);
         float x = e.getAxisValue(MotionEvent.AXIS_X) + e.getAxisValue(MotionEvent.AXIS_HAT_X);
         float y = e.getAxisValue(MotionEvent.AXIS_Y) + e.getAxisValue(MotionEvent.AXIS_HAT_Y);
         int mask = (x < -.5f ? Core.LEFT : 0) | (x > .5f ? Core.RIGHT : 0)
@@ -497,6 +582,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         // Desbloquea al hilo si esta esperando la red
         try { if (connecting && socket != null) socket.close(); } catch (IOException ignored) { }
         try { thread.join(3000); } catch (InterruptedException ignored) { }
+        sender.shutdown();
         super.onDestroy();
         Process.killProcess(Process.myPid());
     }

@@ -40,7 +40,7 @@ import java.util.function.Consumer;
 public class MainActivity extends Activity {
     private static final int PICK = 1, PICK_COVER = 2;
     private static final String[] FILTERS = {"TODOS", "FAVORITOS", "KOF"};
-    private enum Screen { HOME, ONLINE, CREATE, ROOMS, SETTINGS }
+    private enum Screen { HOME, ONLINE, CREATE, ROOMS, SETTINGS, PROFILE, COVERS }
 
     private Screen screen = Screen.HOME;
     private Settings settings;
@@ -55,6 +55,8 @@ public class MainActivity extends Activity {
     private TextView topTitle, filterButton, barTitle, barCount, empty;
     private List<Library.Game> shown = new ArrayList<>();
     private String coverFor;
+    private Library.Game coverGame;
+    private Profile profile;
 
     // Busqueda de salas (solo mientras se ve la lista)
     private Lobby lanSearch;
@@ -110,6 +112,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         settings = new Settings(this);
+        profile = new Profile(this);
         go(screen);
     }
 
@@ -120,7 +123,7 @@ public class MainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (screen == Screen.HOME) super.onBackPressed();
-        else go(screen == Screen.ONLINE || screen == Screen.SETTINGS ? Screen.HOME : Screen.ONLINE);
+        else go(screen == Screen.CREATE || screen == Screen.ROOMS ? Screen.ONLINE : Screen.HOME);
     }
 
     private void go(Screen next) {
@@ -137,6 +140,8 @@ public class MainActivity extends Activity {
             case CREATE: create(); break;
             case ROOMS: rooms(); break;
             case SETTINGS: settingsScreen(); break;
+            case PROFILE: profileScreen(); break;
+            case COVERS: coversScreen(); break;
         }
         if (!same) scroll.scrollTo(0, 0);
     }
@@ -262,9 +267,9 @@ public class MainActivity extends Activity {
                 if (carousel.index() >= 0) detailsOf(shown.get(carousel.index()));
             }),
             action("X", 0xFF1E7FD0, "Agregar", this::pick),
-            action("B", 0xFFC0303A, "En línea", () -> go(Screen.ONLINE)),
+            action("B", 0xFFC0303A, "En línea", this::openOnline),
             action("⚙", 0xFF55556A, "Ajustes", () -> go(Screen.SETTINGS)),
-            action("i", 0xFF55556A, "Acerca de", this::about),
+            action("★", 0xFF8A3FC0, "Perfil", () -> go(Screen.PROFILE)),
         };
         for (View v : actions) bar.addView(v, new LinearLayout.LayoutParams(0, dp(46), 1));
         root.addView(bar);
@@ -331,26 +336,151 @@ public class MainActivity extends Activity {
     private void detailsOf(Library.Game g) {
         boolean favorite = favorites().contains(g.id);
         String[] options = {"JUGAR", "CREAR SALA", favorite ? "QUITAR FAVORITO" : "FAVORITO",
-                "BUSCAR CARÁTULA", "ELEGIR IMAGEN", "BORRAR JUEGO", "CERRAR"};
+                "CARÁTULA", "BORRAR JUEGO", "CERRAR"};
         Retro.dialog(this, g.name(), new Retro.Text(this, g.title + "\n" + g.id + ".zip", 12, Retro.DIM, 0, false),
                 options, n -> {
                     if (n == 0) play(g);
-                    else if (n == 1) createFor(g);
+                    else if (n == 1) {
+                        if (profile.name().isEmpty()) askName(() -> createFor(g));
+                        else createFor(g);
+                    }
                     else if (n == 2) {
                         Set<String> set = favorites();
                         if (!set.remove(g.id)) set.add(g.id);
                         settings.set("fav", String.join(",", set));
                         refresh();
                     } else if (n == 3) {
-                        covers.download(g, true);
+                        coverMenu(g);
                     } else if (n == 4) {
-                        coverFor = g.id;
-                        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                                .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK_COVER);
-                    } else if (n == 5) {
                         confirmDelete(g);
                     }
                 }, null);
+    }
+
+    private void coverMenu(Library.Game g) {
+        String[] options = {"BUSCAR EN LÍNEA", "PEGAR ENLACE", "DESDE MI TELÉFONO",
+                "AJUSTE: " + Covers.FIT[covers.fit(g.id)], "AUTOMÁTICA", "CERRAR"};
+        Retro.dialog(this, "CARÁTULA", new Retro.Text(this, g.name(), 12, Retro.DIM, 0, false), options, n -> {
+            if (n == 0) {
+                coverGame = g;
+                go(Screen.COVERS);
+            } else if (n == 1) {
+                pasteLink(g);
+            } else if (n == 2) {
+                coverFor = g.id;
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK_COVER);
+            } else if (n == 3) {
+                covers.nextFit(g.id);
+                coverMenu(g);
+            } else if (n == 4) {
+                covers.delete(g.id);
+                covers.download(g, true);
+                carousel.invalidate();
+            }
+        }, null);
+    }
+
+    private void pasteLink(Library.Game g) {
+        EditText input = Retro.field(this, "", "https://…/imagen.jpg", 600);
+        Retro.dialog(this, "ENLACE DE IMAGEN", input, new String[] {"USAR", "CANCELAR"}, n -> {
+            String url = input.getText().toString().trim();
+            if (n != 0 || url.isEmpty()) return;
+            covers.fromUrl(g.id, url, error -> {
+                if (isDestroyed()) return;
+                if (error != null) Retro.message(this, "UPS", error);
+                else carousel.invalidate();
+            });
+        }, null);
+    }
+
+    private void coversScreen() {
+        Library.Game g = coverGame;
+        if (g == null) {
+            go(Screen.HOME);
+            return;
+        }
+        label("CARÁTULAS", 28, Retro.YELLOW, Retro.PINK, 0);
+        EditText query = Retro.field(this, g.name().replaceAll(" [-/].*$", ""), "nombre del juego", 60);
+        list.addView(query, Retro.gap(this, 10));
+        LinearLayout results = Retro.column(this);
+        Runnable run = () -> {
+            hideKeyboard();
+            results.removeAllViews();
+            results.addView(new Retro.Text(this, "Buscando…", 13, Retro.CYAN, 0, true), Retro.gap(this, 10));
+            covers.search(query.getText().toString(), found -> {
+                if (screen != Screen.COVERS || results.getParent() == null) return;
+                showCovers(g, results, found);
+            });
+        };
+        button("BUSCAR", null, 0xFF146B73, Retro.CYAN, run);
+        list.addView(results, Retro.gap(this, 0));
+        button("PEGAR ENLACE", "Cualquier imagen de internet", 0xFF2A1F63, Retro.PINK, () -> pasteLink(g));
+        back();
+        run.run();
+    }
+
+    private void showCovers(Library.Game g, LinearLayout results, List<Covers.Found> found) {
+        results.removeAllViews();
+        if (found == null || found.isEmpty()) {
+            results.addView(new Retro.Text(this, found == null ? "Sin conexión con el sitio de carátulas."
+                    : "Sin resultados. Prueba con menos palabras.", 13, Retro.WHITE, 0, true), Retro.gap(this, 10));
+            return;
+        }
+        for (Covers.Found f : found) {
+            LinearLayout row = Retro.column(this);
+            row.setBackground(new Retro.Box(this, 0xFF2A1F63, Retro.CYAN));
+            row.setPadding(dp(10), dp(10), dp(12), dp(12));
+            ImageView image = new ImageView(this);
+            if (f.thumb != null) image.setImageBitmap(f.thumb);
+            row.addView(image, new LinearLayout.LayoutParams(-1, dp(150)));
+            row.addView(new Retro.Text(this, f.name, 11, Retro.WHITE, 0, true), new LinearLayout.LayoutParams(-1, -2));
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setContentDescription(f.name);
+            row.setOnClickListener(v -> covers.fromUrl(g.id, f.url, error -> {
+                if (isDestroyed()) return;
+                if (error != null) Retro.message(this, "UPS", error);
+                else if (screen == Screen.COVERS) go(Screen.HOME);
+            }));
+            results.addView(row, Retro.gap(this, 10));
+        }
+    }
+
+    // ---------- Perfil ----------
+
+    private void openOnline() {
+        if (profile.name().isEmpty()) askName(() -> go(Screen.ONLINE));
+        else go(Screen.ONLINE);
+    }
+
+    private void askName(Runnable then) {
+        EditText input = Retro.field(this, profile.name(), "tu nombre", 16);
+        Retro.dialog(this, "¿CÓMO TE LLAMAS?", input, new String[] {"GUARDAR", "CANCELAR"}, n -> {
+            String name = Profile.clean(input.getText().toString());
+            if (n != 0 || name.isEmpty()) return;
+            profile.rename(name);
+            then.run();
+        }, null);
+    }
+
+    private void profileScreen() {
+        String name = profile.name();
+        label(name.isEmpty() ? "TU PERFIL" : name, 34, Retro.YELLOW, Retro.PINK, 0);
+        List<Profile.Rival> rivals = profile.rivals();
+        int wins = 0, losses = 0;
+        for (Profile.Rival r : rivals) {
+            wins += r.wins;
+            losses += r.losses;
+        }
+        label("VICTORIAS: " + wins, 24, Retro.GREEN, 0, 12);
+        label("DERROTAS: " + losses, 18, Retro.RED, 0, 2);
+        label(rivals.isEmpty() ? "Aún no tienes partidas anotadas en línea." : "— RIVALES —", 14,
+                Retro.CYAN, 0, 14);
+        for (Profile.Rival r : rivals)
+            label(r.name + ":  " + r.wins + " ganadas · " + r.losses + " perdidas", 13, Retro.WHITE, 0, 8);
+        button("CAMBIAR NOMBRE", null, 0xFF2A1F63, Retro.CYAN, () -> askName(() -> go(Screen.PROFILE)));
+        back();
     }
 
     private void confirmDelete(Library.Game g) {
@@ -402,7 +532,7 @@ public class MainActivity extends Activity {
                 if (first) pick();
                 return true;
             case KeyEvent.KEYCODE_BUTTON_B:
-                if (first) go(Screen.ONLINE);
+                if (first) openOnline();
                 return true;
             case KeyEvent.KEYCODE_BUTTON_START:
                 if (first) go(Screen.SETTINGS);
@@ -461,6 +591,7 @@ public class MainActivity extends Activity {
                     console ? "Sin monedas (solo 1 teléfono)" : "MONEDA y luego START",
                     () -> toggle("console", false));
         }
+        button("ACERCA DE", null, 0xFF1B1340, 0xFF6D63A8, this::about);
         back();
     }
 
@@ -480,7 +611,7 @@ public class MainActivity extends Activity {
 
     private void online() {
         label("EN LÍNEA", 34, Retro.YELLOW, Retro.PINK, 0);
-        label("Uno crea la sala y el otro la elige", 13, Retro.CYAN, 0, 4);
+        label("Juegas como " + profile.name(), 13, Retro.CYAN, 0, 4);
         button("VER SALAS", "Entrar a la sala de tu amigo", 0xFF146B73, Retro.CYAN, () -> go(Screen.ROOMS));
         button("CREAR SALA", "Tú eres el jugador 1", 0xFFA8174F, Retro.YELLOW, () -> chooseGame(g -> {
             chosen = g;
@@ -519,7 +650,7 @@ public class MainActivity extends Activity {
         label("CREAR SALA", 34, Retro.YELLOW, Retro.PINK, 0);
         label(chosen.name(), 13, Retro.CYAN, 0, 0);
         label("Nombre de la sala (lo ven otros)", 12, Retro.DIM, 0, 14);
-        EditText name = Retro.field(this, settings.get("room", "Sala de " + Build.MODEL), "Mi sala", 24);
+        EditText name = Retro.field(this, settings.get("room", "Sala de " + profile.name()), "Mi sala", 24);
         list.addView(name, Retro.gap(this, 6));
         label("Contraseña (dísela a tu amigo)", 12, Retro.DIM, 0, 14);
         EditText password = Retro.field(this, settings.get("password", ""), "mínimo 4 caracteres", 24);
