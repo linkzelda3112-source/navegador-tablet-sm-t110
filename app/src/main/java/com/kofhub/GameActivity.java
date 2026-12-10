@@ -20,8 +20,14 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -36,6 +42,13 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private volatile int saveSlot, loadSlot;
     private String game;
 
+    // Juego en linea: null, "host" o "join"
+    private String online;
+    private TextView status;
+    private volatile ServerSocket server;
+    private volatile Socket socket;
+    private volatile boolean connecting;
+
     private final List<Integer> gamepads = new ArrayList<>();
     private final int[] keys = new int[2], axes = new int[2];
     private volatile int pad1, pad2;
@@ -47,6 +60,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         game = getIntent().getStringExtra("game");
+        online = getIntent().getStringExtra("online");
+        connecting = online != null;
         prefs = getSharedPreferences("kof", MODE_PRIVATE);
         stretch = prefs.getBoolean("stretch", false);
         smooth = prefs.getBoolean("smooth", false);
@@ -58,6 +73,14 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         pad = new PadView(this, this::showMenu);
         root.addView(screen);
         root.addView(pad);
+        status = new TextView(this);
+        status.setTextColor(0xFFFFFFFF);
+        status.setTextSize(18);
+        status.setGravity(android.view.Gravity.CENTER);
+        status.setBackgroundColor(0xB0000000);
+        status.setPadding(32, 24, 32, 24);
+        status.setVisibility(View.GONE);
+        root.addView(status, new FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER));
         setContentView(root);
 
         thread = new Thread(this::emulate, "emulador");
@@ -74,17 +97,96 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_SHORT).show());
     }
 
+    private void status(final String text) {
+        runOnUiThread(() -> {
+            status.setText(text);
+            status.setVisibility(text == null ? View.GONE : View.VISIBLE);
+        });
+    }
+
+    /** Muestra el motivo y cierra el juego al aceptar. */
+    private void fail(final String text) {
+        runOnUiThread(() -> {
+            if (isFinishing()) return;
+            status.setVisibility(View.GONE);
+            new AlertDialog.Builder(this).setMessage(text).setCancelable(false)
+                    .setPositiveButton("Salir", (d, w) -> finish()).show();
+        });
+    }
+
+    /** Espera al otro jugador (anfitrion) o se conecta a el (invitado). */
+    private NetPlay connect() throws IOException {
+        boolean host = online.equals("host");
+        if (host) {
+            status("Esperando al jugador 2…\n\n" + NetInfo.addresses()
+                    + "\n\nAtrás para cancelar");
+            server = new ServerSocket();
+            server.setReuseAddress(true);
+            server.bind(new InetSocketAddress(NetPlay.PORT));
+            server.setSoTimeout(500);
+            while (running && socket == null) {
+                try { socket = server.accept(); } catch (SocketTimeoutException ignored) { }
+            }
+            server.close();
+        } else {
+            String address = getIntent().getStringExtra("address");
+            status("Conectando con " + address + "…");
+            socket = new Socket();
+            socket.connect(new InetSocketAddress(address, NetPlay.PORT), 10000);
+        }
+        if (!running) throw new IOException("cancelado");
+        status("Sincronizando…");
+        return new NetPlay(socket, host, game);
+    }
+
+    private static void wipe(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            if (f.isDirectory()) wipe(f);
+            else f.delete();
+        }
+    }
+
     private void emulate() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
-        File saves = dir("saves");
+        NetPlay net = null;
+        if (online != null) {
+            try {
+                net = connect();
+            } catch (IOException e) {
+                if (running) fail("No se pudo conectar.\n" + e.getMessage());
+                return;
+            }
+        }
+
+        // En linea los dos parten de una memoria limpia y no tocan tus partidas
+        File saves = dir(net == null ? "saves" : "saves_net");
+        if (net != null) wipe(saves);
         new File(saves, "fbneo").mkdirs();
+        Core.setNetplay(net != null);
         boolean ok = Core.load("libfbneo.so", new File(dir("roms"), game + ".zip").getPath(),
                 dir("system").getPath(), saves.getPath(),
-                prefs.getBoolean("console", false) ? "AES_EUR" : "DIPSWITCH");
+                net == null && prefs.getBoolean("console", false) ? "AES_EUR" : "DIPSWITCH");
         if (!ok) {
-            toast("No se pudo cargar el juego. Revisa los archivos.");
-            runOnUiThread(this::finish);
+            fail("No se pudo cargar el juego. Revisa los archivos.");
             return;
+        }
+
+        NetPlay.Machine machine = new NetPlay.Machine() {
+            @Override public byte[] save() { return Core.getState(); }
+            @Override public boolean load(byte[] state) { return Core.setState(state); }
+        };
+        if (net != null) {
+            try {
+                net.sync(machine, () -> running);
+            } catch (IOException e) {
+                if (running) fail("No se pudo sincronizar.\n" + e.getMessage());
+                Core.unload();
+                return;
+            }
+            connecting = false;
+            status(null);
         }
 
         int rate = (int) Math.round(Core.sampleRate());
@@ -104,6 +206,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         Paint paint = new Paint();
         RectF dst = new RectF();
         long next = System.nanoTime();
+        int[] both = new int[2];
 
         while (running) {
             if (!resumed || menuOpen) {
@@ -120,7 +223,21 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 loadSlot = 0;
             }
 
-            int n = Core.run(pad.read() | pad1 | tap1.getAndSet(0), pad2 | tap2.getAndSet(0), audio);
+            int p1 = pad.read() | pad1 | tap1.getAndSet(0);
+            int p2 = pad2 | tap2.getAndSet(0);
+            if (net != null) {
+                try {
+                    // Cada telefono maneja un jugador: anfitrion el 1, invitado el 2
+                    if (!net.step(p1 | p2, both, machine, () -> running,
+                            waiting -> status(waiting ? "Esperando al otro jugador…" : null))) break;
+                } catch (IOException e) {
+                    if (running) fail("Se perdió la conexión con el otro jugador.");
+                    break;
+                }
+                p1 = both[0];
+                p2 = both[1];
+            }
+            int n = Core.run(p1, p2, audio);
 
             int size = Core.size(), w = size >> 16, h = size & 0xFFFF;
             if (bitmap == null || bitmap.getWidth() != w || bitmap.getHeight() != h)
@@ -139,6 +256,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             }
         }
         track.release();
+        if (net != null) net.close();
         Core.unload();
     }
 
@@ -165,25 +283,35 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     private void showMenu() {
+        if (connecting) { finish(); return; }
         if (menuOpen || isFinishing()) return;
         menuOpen = true;
-        String[] items = {
-            "Continuar",
-            "Guardar estado 1", "Guardar estado 2", "Guardar estado 3",
-            "Cargar estado 1", "Cargar estado 2", "Cargar estado 3",
-            stretch ? "Pantalla: estirada (cambiar)" : "Pantalla: original 4:3 (cambiar)",
-            smooth ? "Imagen: suave (cambiar)" : "Imagen: píxel nítido (cambiar)",
-            "Salir del juego",
-        };
+        List<String> items = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        items.add("Continuar");
+        actions.add(() -> { });
+        // En linea no hay estados: desincronizarian a los dos jugadores
+        if (online == null) {
+            for (int i = 1; i <= 3; i++) {
+                final int n = i;
+                items.add("Guardar estado " + n);
+                actions.add(() -> saveSlot = n);
+            }
+            for (int i = 1; i <= 3; i++) {
+                final int n = i;
+                items.add("Cargar estado " + n);
+                actions.add(() -> loadSlot = n);
+            }
+        }
+        items.add(stretch ? "Pantalla: estirada (cambiar)" : "Pantalla: original 4:3 (cambiar)");
+        actions.add(() -> prefs.edit().putBoolean("stretch", stretch = !stretch).apply());
+        items.add(smooth ? "Imagen: suave (cambiar)" : "Imagen: píxel nítido (cambiar)");
+        actions.add(() -> prefs.edit().putBoolean("smooth", smooth = !smooth).apply());
+        items.add("Salir del juego");
+        actions.add(this::finish);
         new AlertDialog.Builder(this)
                 .setTitle("Pausa")
-                .setItems(items, (d, i) -> {
-                    if (i >= 1 && i <= 3) saveSlot = i;
-                    else if (i >= 4 && i <= 6) loadSlot = i - 3;
-                    else if (i == 7) prefs.edit().putBoolean("stretch", stretch = !stretch).apply();
-                    else if (i == 8) prefs.edit().putBoolean("smooth", smooth = !smooth).apply();
-                    else if (i == 9) finish();
-                })
+                .setItems(items.toArray(new String[0]), (d, i) -> actions.get(i).run())
                 .setOnDismissListener(d -> {
                     menuOpen = false;
                     hideBars();
@@ -297,6 +425,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     @Override protected void onDestroy() {
         running = false;
+        // Desbloquea al hilo si esta esperando la red
+        try { if (connecting && socket != null) socket.close(); } catch (IOException ignored) { }
         try { thread.join(3000); } catch (InterruptedException ignored) { }
         super.onDestroy();
         Process.killProcess(Process.myPid());

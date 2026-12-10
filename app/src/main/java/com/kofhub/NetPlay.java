@@ -1,0 +1,213 @@
+package com.kofhub;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.net.Socket;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.zip.CRC32;
+
+/**
+ * Juego en linea por turnos sincronizados ("lockstep"): los dos aparatos emulan lo mismo y solo
+ * viajan los botones. Cada entrada se aplica unos cuadros despues para absorber la latencia.
+ */
+final class NetPlay {
+    static final int PORT = 7845;
+    private static final int MAGIC = 0x4B4F4648, VERSION = 1;
+    private static final int INPUT = 1, CHECK = 2, STATE = 3;
+    private static final int CHECK_EVERY = 600;           // unos 10 segundos
+    private static final int MAX_STATE = 32 << 20;
+
+    interface Machine {
+        byte[] save();
+        boolean load(byte[] state);
+    }
+
+    private final Socket socket;
+    private final DataInputStream in;
+    private final DataOutputStream out;
+    private final boolean host;
+    final int delay;
+    private final BlockingQueue<Integer> remote = new LinkedBlockingQueue<>();
+    private final BlockingQueue<Long> checks = new LinkedBlockingQueue<>();
+    private final BlockingQueue<byte[]> states = new LinkedBlockingQueue<>();
+    private final BlockingQueue<Integer> local = new LinkedBlockingQueue<>();
+    private volatile String broken;
+    private int frame;
+    int resyncs;
+
+    /** Saluda, comprueba que sea el mismo juego y fija el retraso segun la latencia. */
+    NetPlay(Socket socket, boolean host, String game) throws IOException {
+        this.socket = socket;
+        this.host = host;
+        socket.setTcpNoDelay(true);
+        socket.setSoTimeout(15000);
+        in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
+        out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
+
+        out.writeInt(MAGIC);
+        out.writeInt(VERSION);
+        out.writeUTF(game);
+        out.flush();
+        if (in.readInt() != MAGIC) throw new IOException("El otro lado no es KOF Hub.");
+        if (in.readInt() != VERSION) throw new IOException("Actualicen los dos a la misma versión.");
+        String other = in.readUTF();
+        if (!other.equals(game)) throw new IOException("El otro jugador eligió otro juego: " + other);
+
+        if (host) {
+            long worst = 0;
+            for (int i = 0; i < 5; i++) {
+                long t = System.nanoTime();
+                out.writeByte(i);
+                out.flush();
+                in.readByte();
+                worst = Math.max(worst, System.nanoTime() - t);
+            }
+            delay = delayFor(worst / 1_000_000);
+            out.writeInt(delay);
+            out.flush();
+        } else {
+            for (int i = 0; i < 5; i++) {
+                out.writeByte(in.readByte());
+                out.flush();
+            }
+            delay = Math.max(1, Math.min(15, in.readInt()));
+        }
+    }
+
+    static int delayFor(long roundTripMs) {
+        return (int) Math.max(2, Math.min(12, Math.ceil(roundTripMs / 2.0 / 16.9) + 1));
+    }
+
+    /** El anfitrion manda su estado inicial y el invitado lo carga. Despues empieza la lectura. */
+    void sync(Machine m, BooleanSupplier alive) throws IOException {
+        // El invitado puede tardar en cargar los archivos del juego
+        socket.setSoTimeout(60000);
+        if (host) {
+            byte[] state = m.save();
+            if (state == null) throw new IOException("El emulador no pudo crear el estado.");
+            sendState(state);
+            if (in.readByte() != 1) throw new IOException("El invitado no pudo cargar el estado. Revisen los archivos.");
+        } else {
+            if (in.readByte() != STATE) throw new IOException("Respuesta inesperada.");
+            boolean ok = m.load(readState());
+            out.writeByte(ok ? 1 : 0);
+            out.flush();
+            if (!ok) throw new IOException("Tus archivos no coinciden con los del anfitrión.");
+        }
+        socket.setSoTimeout(0);
+        for (int i = 0; i < delay; i++) {
+            local.add(0);
+            remote.add(0);
+        }
+        Thread reader = new Thread(this::read, "red");
+        reader.setDaemon(true);
+        reader.start();
+    }
+
+    /**
+     * Avanza un cuadro: envia tus botones y deja en players los de ambos jugadores.
+     * Devuelve false si se cancelo la espera.
+     */
+    boolean step(int mine, int[] players, Machine m, BooleanSupplier alive, Consumer<Boolean> waiting)
+            throws IOException {
+        local.add(mine);
+        out.writeByte(INPUT);
+        out.writeInt(mine);
+        out.flush();
+
+        if (frame > 0 && frame % CHECK_EVERY == 0 && !verify(m, alive, waiting)) return false;
+
+        Integer theirs = take(remote, alive, waiting);
+        if (theirs == null) return false;
+        int own = local.remove();
+        players[0] = host ? own : theirs;
+        players[1] = host ? theirs : own;
+        frame++;
+        return true;
+    }
+
+    /** Compara huellas del estado; si difieren, el anfitrion reenvia el suyo. */
+    private boolean verify(Machine m, BooleanSupplier alive, Consumer<Boolean> waiting) throws IOException {
+        byte[] state = m.save();
+        CRC32 crc = new CRC32();
+        if (state != null) crc.update(state);
+        out.writeByte(CHECK);
+        out.writeLong(crc.getValue());
+        out.flush();
+        Long theirs = take(checks, alive, waiting);
+        if (theirs == null) return false;
+        if (theirs == crc.getValue()) return true;
+        resyncs++;
+        if (host) {
+            if (state != null) sendState(state);
+        } else {
+            byte[] fresh = take(states, alive, waiting);
+            if (fresh == null) return false;
+            if (!m.load(fresh)) throw new IOException("No se pudo resincronizar.");
+        }
+        return true;
+    }
+
+    private <T> T take(BlockingQueue<T> queue, BooleanSupplier alive, Consumer<Boolean> waiting)
+            throws IOException {
+        boolean shown = false;
+        long since = System.nanoTime();
+        try {
+            while (alive.getAsBoolean()) {
+                T value = queue.poll(50, TimeUnit.MILLISECONDS);
+                if (value != null) {
+                    if (shown) waiting.accept(false);
+                    return value;
+                }
+                if (broken != null) throw new IOException(broken);
+                if (!shown && System.nanoTime() - since > 700_000_000L) {
+                    shown = true;
+                    waiting.accept(true);
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return null;
+    }
+
+    private void sendState(byte[] state) throws IOException {
+        out.writeByte(STATE);
+        out.writeInt(state.length);
+        out.write(state);
+        out.flush();
+    }
+
+    private byte[] readState() throws IOException {
+        int size = in.readInt();
+        if (size <= 0 || size > MAX_STATE) throw new IOException("Estado inválido.");
+        byte[] state = new byte[size];
+        in.readFully(state);
+        return state;
+    }
+
+    private void read() {
+        try {
+            while (true) {
+                int type = in.readByte();
+                if (type == INPUT) remote.add(in.readInt() & 0xFFFF);
+                else if (type == CHECK) checks.add(in.readLong());
+                else if (type == STATE) states.add(readState());
+                else throw new IOException("Mensaje desconocido");
+            }
+        } catch (IOException e) {
+            broken = "conexión cerrada";
+        }
+    }
+
+    void close() {
+        try { socket.close(); } catch (IOException ignored) { }
+    }
+}

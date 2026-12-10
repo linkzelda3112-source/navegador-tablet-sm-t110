@@ -16,6 +16,12 @@ double host_fps(void);
 double host_sample_rate(void);
 float  host_aspect(void);
 
+/* Modo red: el nucleo guarda estados aptos para dos aparatos. */
+void   host_set_netplay(int on);
+size_t host_state_size(void);
+int    host_serialize(void *buf, size_t size);
+int    host_unserialize(const void *buf, size_t size);
+
 int  host_save_state(const char *path);
 int  host_load_state(const char *path);
 const char *host_log(void);

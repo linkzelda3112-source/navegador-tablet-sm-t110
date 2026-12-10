@@ -22,3 +22,10 @@ Toca **Agregar archivos** y elígelos. Se reconocen por su contenido.
 - Botones A B C D y combinaciones AB, CD, ABC, BCD.
 - Mando: X=A, A=B, Y=C, B=D, L1=AB, R1=CD, R2=ABC, L2=BCD, Select=moneda. Un segundo mando es el jugador 2.
 - **MENÚ**: 3 ranuras de guardado, pantalla 4:3 o estirada, filtro de imagen.
+
+## Jugar en línea (2 jugadores)
+**Jugar en línea** → el anfitrión toca *Crear partida* y el otro *Unirme* con la IP que aparece (puerto TCP 7845).
+- Misma Wi-Fi o punto de acceso: funciona directo.
+- A distancia: usen una VPN de red privada (Tailscale, ZeroTier) y la IP de la VPN.
+- Misma versión de la app y mismos archivos en los dos. En línea no hay guardado de estados.
+- No cifra ni pide contraseña: crea partida solo en redes de confianza.

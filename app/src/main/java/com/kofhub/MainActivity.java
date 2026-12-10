@@ -13,6 +13,7 @@ import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -111,6 +112,8 @@ public class MainActivity extends Activity {
             help.setPadding(0, dp(18), 0, 0);
             list.addView(help);
         }
+        if (any) card("🌐  Jugar en línea", "Dos jugadores: uno crea la partida y el otro se une",
+                0xFF004D40, 0xFF00897B, v -> online());
         card("＋  Agregar archivos", "Puedes elegir varios a la vez", 0xFF283593, 0xFF1565C0, v -> pick());
         if (RomSets.hasConsoleBios(roms())) {
             boolean console = prefs.getBoolean("console", false);
@@ -134,6 +137,62 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Agregar archivos", (d, w) -> pick())
                 .setNegativeButton("Intentar de todos modos", (d, w) -> startActivity(i))
                 .show();
+    }
+
+    private void online() {
+        List<RomSets.Game> ready = new ArrayList<>();
+        List<String> titles = new ArrayList<>();
+        for (RomSets.Game g : RomSets.GAMES) {
+            if (new File(roms(), g.id + ".zip").exists() && RomSets.missing(roms(), g) == null) {
+                ready.add(g);
+                titles.add(g.title);
+            }
+        }
+        if (ready.isEmpty()) {
+            new AlertDialog.Builder(this).setMessage("Primero completa los archivos del juego.")
+                    .setPositiveButton("Entendido", null).show();
+        } else if (ready.size() == 1) {
+            role(ready.get(0));
+        } else {
+            new AlertDialog.Builder(this).setTitle("¿Qué juego? (el mismo en los dos)")
+                    .setItems(titles.toArray(new String[0]), (d, i) -> role(ready.get(i))).show();
+        }
+    }
+
+    private void role(RomSets.Game g) {
+        String[] items = {"Crear partida (soy el jugador 1)", "Unirme (soy el jugador 2)", "¿Cómo conectarnos?"};
+        new AlertDialog.Builder(this).setTitle(g.title).setItems(items, (d, i) -> {
+            if (i == 0) {
+                startActivity(new Intent(this, GameActivity.class)
+                        .putExtra("game", g.id).putExtra("online", "host"));
+            } else if (i == 1) {
+                join(g);
+            } else {
+                new AlertDialog.Builder(this).setTitle("Cómo conectarse")
+                        .setMessage("Misma red Wi-Fi (o el punto de acceso de un teléfono): el anfitrión "
+                                + "crea la partida y el otro escribe la IP que aparece en pantalla.\n\n"
+                                + "A distancia: instalen los dos una VPN de red privada como Tailscale o "
+                                + "ZeroTier, entren a la misma red y usen la IP de la VPN.\n\n"
+                                + "Los dos necesitan la misma versión de la app y los mismos archivos.")
+                        .setPositiveButton("Entendido", null).show();
+            }
+        }).show();
+    }
+
+    private void join(RomSets.Game g) {
+        EditText input = new EditText(this);
+        input.setHint("192.168.1.20");
+        input.setSingleLine(true);
+        input.setText(prefs.getString("address", ""));
+        new AlertDialog.Builder(this).setTitle("IP del anfitrión").setView(input)
+                .setPositiveButton("Conectar", (d, w) -> {
+                    String address = input.getText().toString().trim();
+                    if (address.isEmpty()) return;
+                    prefs.edit().putString("address", address).apply();
+                    startActivity(new Intent(this, GameActivity.class).putExtra("game", g.id)
+                            .putExtra("online", "join").putExtra("address", address));
+                })
+                .setNegativeButton("Cancelar", null).show();
     }
 
     private void about() {

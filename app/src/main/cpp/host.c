@@ -40,6 +40,7 @@ static struct retro_system_av_info av;
 static char sys_dir[1024], sav_dir[1024], mode[32];
 static char logbuf[4096];
 static int loaded;
+static int netplay;
 
 static void log_add(const char *s)
 {
@@ -94,6 +95,11 @@ static bool environment(unsigned cmd, void *data)
         else if (!strcmp(v->key, "fbneo-samplerate")) v->value = "48000";
         return v->value != NULL;
     }
+    case RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT:
+        if (data)
+            *(int *)data = netplay ? RETRO_SAVESTATE_CONTEXT_ROLLBACK_NETPLAY
+                                   : RETRO_SAVESTATE_CONTEXT_NORMAL;
+        return true;
     case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
         *(bool *)data = false;
         return true;
@@ -237,6 +243,20 @@ double host_fps(void)         { return av.timing.fps > 1 ? av.timing.fps : 59.18
 double host_sample_rate(void) { return av.timing.sample_rate > 1 ? av.timing.sample_rate : 48000; }
 float  host_aspect(void)      { return av.geometry.aspect_ratio > 0 ? av.geometry.aspect_ratio : 4.0f / 3.0f; }
 const char *host_log(void)    { return logbuf; }
+
+void host_set_netplay(int on) { netplay = on; }
+
+size_t host_state_size(void) { return loaded ? core.serialize_size() : 0; }
+
+int host_serialize(void *buf, size_t size)
+{
+    return loaded && core.serialize(buf, size);
+}
+
+int host_unserialize(const void *buf, size_t size)
+{
+    return loaded && core.unserialize(buf, size);
+}
 
 int host_save_state(const char *path)
 {

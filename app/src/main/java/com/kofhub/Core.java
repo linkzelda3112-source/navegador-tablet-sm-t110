@@ -16,6 +16,9 @@ final class Core {
     static native void unload();
     static native boolean saveState(String path);
     static native boolean loadState(String path);
+    static native void setNetplay(boolean on);
+    static native byte[] getState();
+    static native boolean setState(byte[] state);
 
     // Bits segun la asignacion de FBNeo para Neo Geo
     static final int A = 1, COIN = 1 << 2, START = 1 << 3, UP = 1 << 4, DOWN = 1 << 5,

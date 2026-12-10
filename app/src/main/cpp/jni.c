@@ -78,3 +78,27 @@ FN(jboolean, loadState)(JNIEnv *e, jclass c, jstring path)
     (*e)->ReleaseStringUTFChars(e, path, p);
     return ok;
 }
+
+FN(void, setNetplay)(JNIEnv *e, jclass c, jboolean on) { host_set_netplay(on); }
+
+FN(jbyteArray, getState)(JNIEnv *e, jclass c)
+{
+    size_t size = host_state_size();
+    jbyteArray out;
+    jbyte *p;
+    int ok;
+    if (!size || !(out = (*e)->NewByteArray(e, (jsize)size))) return NULL;
+    p = (*e)->GetByteArrayElements(e, out, 0);
+    ok = host_serialize(p, size);
+    (*e)->ReleaseByteArrayElements(e, out, p, 0);
+    return ok ? out : NULL;
+}
+
+FN(jboolean, setState)(JNIEnv *e, jclass c, jbyteArray state)
+{
+    jsize size = (*e)->GetArrayLength(e, state);
+    jbyte *p = (*e)->GetByteArrayElements(e, state, 0);
+    int ok = host_unserialize(p, (size_t)size);
+    (*e)->ReleaseByteArrayElements(e, state, p, JNI_ABORT);
+    return ok;
+}
