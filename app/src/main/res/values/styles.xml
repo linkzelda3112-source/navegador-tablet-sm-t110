@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.KofHub" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="27" xmlns:tools="http://schemas.android.com/tools">shortEdges</item>
+        <item name="android:statusBarColor">#0E0B16</item>
+    </style>
+</resources>

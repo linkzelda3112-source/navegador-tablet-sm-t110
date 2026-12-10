@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.18)
+project(kofhost C)
+add_library(kofhost SHARED host.c jni.c)
+target_compile_options(kofhost PRIVATE -O2 -Wall)
+target_link_libraries(kofhost dl log jnigraphics)
+target_link_options(kofhost PRIVATE -Wl,-z,max-page-size=16384)
