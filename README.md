@@ -24,8 +24,8 @@ Toca **Agregar archivos** y elígelos. Se reconocen por su contenido.
 - **MENÚ**: 3 ranuras de guardado, pantalla 4:3 o estirada, filtro de imagen.
 
 ## Jugar en línea (2 jugadores)
-**Jugar en línea** → el anfitrión toca *Crear partida* y el otro *Unirme* con la IP que aparece (puerto TCP 7845).
-- Misma Wi-Fi o punto de acceso: funciona directo.
-- A distancia: usen una VPN de red privada (Tailscale, ZeroTier) y la IP de la VPN.
+**Jugar en línea** → uno toca *Crear sala* y el otro *Ver salas* y elige la sala.
+- La lista funciona en la misma Wi-Fi o punto de acceso (UDP 7846).
+- A distancia: VPN de red privada (Tailscale, ZeroTier) y *Entrar con IP* (TCP 7845).
 - Misma versión de la app y mismos archivos en los dos. En línea no hay guardado de estados.
 - No cifra ni pide contraseña: crea partida solo en redes de confianza.

@@ -9,12 +9,16 @@ import android.database.Cursor;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.text.InputFilter;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.io.File;
@@ -32,6 +36,7 @@ public class MainActivity extends Activity {
     private static final int PICK = 1;
     private LinearLayout list;
     private SharedPreferences prefs;
+    private AlertDialog roomsDialog;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -112,7 +117,7 @@ public class MainActivity extends Activity {
             help.setPadding(0, dp(18), 0, 0);
             list.addView(help);
         }
-        if (any) card("🌐  Jugar en línea", "Dos jugadores: uno crea la partida y el otro se une",
+        if (any) card("🌐  Jugar en línea", "Crea una sala o entra a una de la lista",
                 0xFF004D40, 0xFF00897B, v -> online());
         card("＋  Agregar archivos", "Puedes elegir varios a la vez", 0xFF283593, 0xFF1565C0, v -> pick());
         if (RomSets.hasConsoleBios(roms())) {
@@ -139,44 +144,125 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private void online() {
+    private List<RomSets.Game> readyGames() {
         List<RomSets.Game> ready = new ArrayList<>();
-        List<String> titles = new ArrayList<>();
-        for (RomSets.Game g : RomSets.GAMES) {
-            if (new File(roms(), g.id + ".zip").exists() && RomSets.missing(roms(), g) == null) {
-                ready.add(g);
-                titles.add(g.title);
-            }
-        }
-        if (ready.isEmpty()) {
-            new AlertDialog.Builder(this).setMessage("Primero completa los archivos del juego.")
-                    .setPositiveButton("Entendido", null).show();
-        } else if (ready.size() == 1) {
-            role(ready.get(0));
-        } else {
-            new AlertDialog.Builder(this).setTitle("¿Qué juego? (el mismo en los dos)")
-                    .setItems(titles.toArray(new String[0]), (d, i) -> role(ready.get(i))).show();
-        }
+        for (RomSets.Game g : RomSets.GAMES)
+            if (new File(roms(), g.id + ".zip").exists() && RomSets.missing(roms(), g) == null) ready.add(g);
+        return ready;
     }
 
-    private void role(RomSets.Game g) {
-        String[] items = {"Crear partida (soy el jugador 1)", "Unirme (soy el jugador 2)", "¿Cómo conectarnos?"};
-        new AlertDialog.Builder(this).setTitle(g.title).setItems(items, (d, i) -> {
-            if (i == 0) {
-                startActivity(new Intent(this, GameActivity.class)
-                        .putExtra("game", g.id).putExtra("online", "host"));
-            } else if (i == 1) {
-                join(g);
-            } else {
-                new AlertDialog.Builder(this).setTitle("Cómo conectarse")
-                        .setMessage("Misma red Wi-Fi (o el punto de acceso de un teléfono): el anfitrión "
-                                + "crea la partida y el otro escribe la IP que aparece en pantalla.\n\n"
-                                + "A distancia: instalen los dos una VPN de red privada como Tailscale o "
-                                + "ZeroTier, entren a la misma red y usen la IP de la VPN.\n\n"
-                                + "Los dos necesitan la misma versión de la app y los mismos archivos.")
-                        .setPositiveButton("Entendido", null).show();
-            }
+    private static String[] titles(List<RomSets.Game> games) {
+        String[] out = new String[games.size()];
+        for (int i = 0; i < out.length; i++) out[i] = games.get(i).title;
+        return out;
+    }
+
+    private void message(String title, String text) {
+        new AlertDialog.Builder(this).setTitle(title).setMessage(text)
+                .setPositiveButton("Entendido", null).show();
+    }
+
+    private void online() {
+        if (readyGames().isEmpty()) {
+            message("Jugar en línea", "Primero completa los archivos del juego.");
+            return;
+        }
+        String[] items = {"Ver salas", "Crear sala", "Entrar con IP", "¿Cómo conectarnos?"};
+        new AlertDialog.Builder(this).setTitle("Jugar en línea").setItems(items, (d, i) -> {
+            if (i == 0) rooms();
+            else if (i == 1) chooseGame(this::create);
+            else if (i == 2) chooseGame(this::join);
+            else message("Cómo conectarse", "Misma red Wi-Fi (o el punto de acceso de un teléfono): uno "
+                    + "toca “Crear sala” y el otro “Ver salas”.\n\n"
+                    + "A distancia: instalen los dos una VPN de red privada como Tailscale o ZeroTier, "
+                    + "entren a la misma red y usen “Entrar con IP” (la lista puede no ver la VPN).\n\n"
+                    + "Los dos necesitan la misma versión de la app y los mismos archivos.");
         }).show();
+    }
+
+    private void chooseGame(java.util.function.Consumer<RomSets.Game> then) {
+        List<RomSets.Game> ready = readyGames();
+        if (ready.size() == 1) then.accept(ready.get(0));
+        else new AlertDialog.Builder(this).setTitle("¿Qué juego?")
+                .setItems(titles(ready), (d, i) -> then.accept(ready.get(i))).show();
+    }
+
+    private void create(RomSets.Game g) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setFilters(new InputFilter[] {new InputFilter.LengthFilter(24)});
+        input.setText(prefs.getString("room", "Sala de " + Build.MODEL));
+        new AlertDialog.Builder(this).setTitle("Nombre de tu sala").setView(input)
+                .setPositiveButton("Abrir sala", (d, w) -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty()) name = "Sala de " + Build.MODEL;
+                    prefs.edit().putString("room", name).apply();
+                    startActivity(new Intent(this, GameActivity.class).putExtra("game", g.id)
+                            .putExtra("online", "host").putExtra("room", name));
+                })
+                .setNegativeButton("Cancelar", null).show();
+    }
+
+    /** Lista en vivo de las salas abiertas en la red. */
+    private void rooms() {
+        List<Lobby.Room> found = new ArrayList<>();
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1);
+        ListView view = new ListView(this);
+        view.setAdapter(adapter);
+        TextView empty = text("Buscando salas…\nEl otro jugador debe tocar “Crear sala” "
+                + "y estar en tu misma red.", 15, 0xFFD7CCC8);
+        empty.setPadding(dp(24), dp(16), dp(24), dp(16));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(empty);
+        box.addView(view);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Salas disponibles").setView(box)
+                .setNegativeButton("Cerrar", null).create();
+
+        Lobby search;
+        try {
+            search = Lobby.search(list -> runOnUiThread(() -> {
+                found.clear();
+                found.addAll(list);
+                adapter.clear();
+                for (Lobby.Room r : list) adapter.add("🎮  " + r.name + "\n" + title(r.game));
+                empty.setVisibility(list.isEmpty() ? View.VISIBLE : View.GONE);
+            }));
+        } catch (IOException e) {
+            message("Salas", "No se pudo buscar en la red.");
+            return;
+        }
+        view.setOnItemClickListener((parent, v, i, id) -> {
+            if (i >= found.size()) return;
+            Lobby.Room r = found.get(i);
+            dialog.dismiss();
+            for (RomSets.Game g : readyGames()) {
+                if (g.id.equals(r.game)) {
+                    startActivity(new Intent(this, GameActivity.class).putExtra("game", g.id)
+                            .putExtra("online", "join").putExtra("address", r.address));
+                    return;
+                }
+            }
+            message("Te falta el juego", "Esa sala usa " + title(r.game) + ". Agrega sus archivos primero.");
+        });
+        dialog.setOnDismissListener(d -> {
+            search.close();
+            roomsDialog = null;
+        });
+        roomsDialog = dialog;
+        dialog.show();
+    }
+
+    private static String title(String id) {
+        for (RomSets.Game g : RomSets.GAMES)
+            if (g.id.equals(id)) return g.title;
+        return id;
+    }
+
+    // Al salir de la pantalla se cierra la lista para no seguir buscando
+    @Override protected void onStop() {
+        super.onStop();
+        if (roomsDialog != null) roomsDialog.dismiss();
     }
 
     private void join(RomSets.Game g) {

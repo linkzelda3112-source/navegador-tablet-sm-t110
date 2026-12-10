@@ -10,6 +10,7 @@ import android.graphics.RectF;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
+import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.os.Process;
 import android.view.InputDevice;
@@ -118,16 +119,28 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private NetPlay connect() throws IOException {
         boolean host = online.equals("host");
         if (host) {
-            status("Esperando al jugador 2…\n\n" + NetInfo.addresses()
+            status("Sala “" + getIntent().getStringExtra("room") + "” abierta\nEsperando al jugador 2…\n\n" + NetInfo.addresses()
                     + "\n\nAtrás para cancelar");
             server = new ServerSocket();
             server.setReuseAddress(true);
             server.bind(new InetSocketAddress(NetPlay.PORT));
             server.setSoTimeout(500);
-            while (running && socket == null) {
-                try { socket = server.accept(); } catch (SocketTimeoutException ignored) { }
+            // Anuncia la sala; si falla, todavia se puede entrar por IP
+            WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            WifiManager.MulticastLock lock = wifi.createMulticastLock("kofhub");
+            lock.acquire();
+            Lobby room = null;
+            try {
+                try { room = Lobby.announce(game, getIntent().getStringExtra("room")); }
+                catch (IOException ignored) { }
+                while (running && socket == null) {
+                    try { socket = server.accept(); } catch (SocketTimeoutException ignored) { }
+                }
+            } finally {
+                if (room != null) room.close();
+                lock.release();
+                server.close();
             }
-            server.close();
         } else {
             String address = getIntent().getStringExtra("address");
             status("Conectando con " + address + "…");
