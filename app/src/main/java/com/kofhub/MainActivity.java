@@ -91,6 +91,7 @@ public class MainActivity extends Activity {
         }
         covers = new Covers(this, library, () -> carousel.invalidate());
         home = buildHome();
+        covers.syncDrive();
         root.addView(home);
         root.setBackgroundColor(Retro.NIGHT);
         setContentView(root);

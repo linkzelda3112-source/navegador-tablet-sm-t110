@@ -117,6 +117,58 @@ final class Covers {
         return count;
     }
 
+    /** Carpeta publica de Drive con las portadas; se revisa sola al abrir la app. */
+    static final String DRIVE_FOLDER = "1-AmBHnmuZUzOdzIvFtogF3UPWokbpHzb";
+    private volatile boolean syncing;
+
+    private static String norm(String s, boolean keepNotes) {
+        int dot = s.lastIndexOf('.');
+        if (dot > 0 && s.length() - dot <= 5) s = s.substring(0, dot);
+        if (!keepNotes) s = s.replaceAll("\\(.*?\\)", "");
+        return s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+    }
+
+    /** Baja de la carpeta las portadas de tus juegos que aun no tienen la del paquete. */
+    void syncDrive() {
+        if (syncing) return;
+        syncing = true;
+        finder.execute(() -> {
+            int got = 0;
+            try {
+                String page = new String(bytes("https://drive.google.com/embeddedfolderview?id=" + DRIVE_FOLDER
+                        + "#list", 4 << 20), "UTF-8");
+                // Cada archivo: id="entry-<ID>" ... class="flip-entry-title">nombre<
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("id=\"entry-([\\w-]{20,})\"[\\s\\S]*?flip-entry-title\">([^<]+)<").matcher(page);
+                // Primero coincide el nombre completo (con "(Magic Plus)"), luego sin la nota entre parentesis
+                Map<String, Library.Game> exact = new HashMap<>(), loose = new HashMap<>();
+                for (Library.Game g : library.installed(new File(context.getFilesDir(), "roms"))) {
+                    exact.put(norm(g.title, true), g);
+                    exact.put(norm(g.id, true), g);
+                    if (!loose.containsKey(norm(g.title, false))) loose.put(norm(g.title, false), g);
+                }
+                Settings done = new Settings(context, "caratulas-drive.properties");
+                while (m.find()) {
+                    String driveId = m.group(1), name = android.text.Html.fromHtml(m.group(2)).toString();
+                    Library.Game g = exact.get(norm(name, true));
+                    if (g == null) g = loose.get(norm(name, false));
+                    if (g == null || done.number(driveId, 0) == 1) continue;
+                    try {
+                        Bitmap art = fetch("https://drive.google.com/uc?export=download&id=" + driveId, 1200);
+                        if (art == null || !write(packFile(g.id), art)) continue;
+                        file(g.id).delete();
+                        done.set(driveId, 1);
+                        got++;
+                    } catch (IOException | RuntimeException ignored) { }
+                }
+            } catch (IOException | RuntimeException ignored) {
+                // sin internet o carpeta no disponible: se intenta en la proxima apertura
+            }
+            syncing = false;
+            if (got > 0) main.post(this::reload);
+        });
+    }
+
     void reload() {
         cache.evictAll();
         changed.run();
