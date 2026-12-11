@@ -38,5 +38,5 @@ Pon tu nombre en **Perfil**. En línea se ve contra quién juegas; toca el marca
 resultado: el otro jugador lo confirma y se guarda en los dos teléfonos.
 
 ## Carátulas
-**Detalles → Carátula**: buscar en línea, pegar un enlace https, usar una foto del teléfono y elegir el
+**Detalles → Carátula**: importar un paquete .zip (imágenes con nombre MAME, p. ej. `kof2002.png`), buscar en línea, pegar un enlace https, usar una foto del teléfono y elegir el
 ajuste (adaptada, rellenar o estirar).

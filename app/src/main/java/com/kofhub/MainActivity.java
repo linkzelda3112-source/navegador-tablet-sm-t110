@@ -38,7 +38,7 @@ import java.util.function.Consumer;
 
 /** El hub: carrusel de juegos, salas en linea y ajustes. */
 public class MainActivity extends Activity {
-    private static final int PICK = 1, PICK_COVER = 2;
+    private static final int PICK = 1, PICK_COVER = 2, PICK_PACK = 3;
     private static final String[] FILTERS = {"TODOS", "FAVORITOS", "KOF"};
     private enum Screen { HOME, ONLINE, CREATE, ROOMS, SETTINGS, PROFILE, COVERS }
 
@@ -359,7 +359,7 @@ public class MainActivity extends Activity {
 
     private void coverMenu(Library.Game g) {
         String[] options = {"BUSCAR EN LÍNEA", "PEGAR ENLACE", "DESDE MI TELÉFONO",
-                "AJUSTE: " + Covers.FIT[covers.fit(g.id)], "AUTOMÁTICA", "CERRAR"};
+                "AJUSTE: " + Covers.FIT[covers.fit(g.id)], "AUTOMÁTICA", "IMPORTAR PAQUETE .ZIP", "CERRAR"};
         Retro.dialog(this, "CARÁTULA", new Retro.Text(this, g.name(), 12, Retro.DIM, 0, false), options, n -> {
             if (n == 0) {
                 coverGame = g;
@@ -375,8 +375,12 @@ public class MainActivity extends Activity {
                 coverMenu(g);
             } else if (n == 4) {
                 covers.delete(g.id);
-                covers.download(g, true);
+                if (covers.inPack(g)) covers.reload();
+                else covers.download(g, true);
                 carousel.invalidate();
+            } else if (n == 5) {
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_PACK);
             }
         }, null);
     }
@@ -802,6 +806,10 @@ public class MainActivity extends Activity {
                 Retro.message(this, "UPS", "No pude leer esa imagen.");
             return;
         }
+        if (request == PICK_PACK) {
+            if (data.getData() != null) importPack(data.getData());
+            return;
+        }
         if (request != PICK) return;
         List<Uri> uris = new ArrayList<>();
         ClipData clip = data.getClipData();
@@ -824,6 +832,29 @@ public class MainActivity extends Activity {
             });
         }).start();
     }
+    private void importPack(Uri uri) {
+        Dialog wait = Retro.dialog(this, "IMPORTANDO…", null, new String[0], null, null);
+        wait.setCancelable(false);
+        new Thread(() -> {
+            String report;
+            try {
+                int n = covers.importPack(uri);
+                report = n > 0 ? "Carátulas importadas: " + n
+                        : "No encontré imágenes con nombre de juego. Debe ser un .zip (no .7z ni .rar) "
+                        + "con archivos como kof2002.png.";
+            } catch (IOException | RuntimeException e) {
+                report = "No pude leer el paquete. ¿Es un .zip completo?";
+            }
+            String text = report;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                wait.dismiss();
+                covers.reload();
+                Retro.message(this, "CARÁTULAS", text);
+            });
+        }).start();
+    }
+
     private String add(Uri uri, File dir) {
         String name = uri.getLastPathSegment();
         try (Cursor c = getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {

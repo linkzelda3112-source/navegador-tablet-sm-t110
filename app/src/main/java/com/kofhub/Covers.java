@@ -31,6 +31,9 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.Locale;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -72,11 +75,60 @@ final class Covers {
         return new File(dir, id + ".png");
     }
 
+    private File packFile(String id) {
+        File dir = new File(context.getFilesDir(), "covers/pack");
+        dir.mkdirs();
+        return new File(dir, id + ".png");
+    }
+
+    /** La caratula del paquete importado para este juego (o su original); null si no hay. */
+    private File packed(Library.Game g) {
+        if (packFile(g.id).exists()) return packFile(g.id);
+        return !g.parent.isEmpty() && packFile(g.parent).exists() ? packFile(g.parent) : null;
+    }
+
+    boolean inPack(Library.Game g) {
+        return packed(g) != null;
+    }
+
+    /**
+     * Importa un .zip con imagenes nombradas como los juegos (kof2002.png). Devuelve cuantas sirvieron.
+     * Se llama fuera del hilo de la interfaz; despues hay que llamar a reload().
+     */
+    int importPack(Uri uri) throws IOException {
+        int count = 0;
+        try (InputStream raw = context.getContentResolver().openInputStream(uri);
+             ZipInputStream zip = new ZipInputStream(raw)) {
+            byte[] buf = new byte[1 << 15];
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                String name = e.getName().substring(e.getName().lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+                if (e.isDirectory() || !name.matches(".+\\.(png|jpe?g)")) continue;
+                String id = name.substring(0, name.lastIndexOf('.'));
+                if (!library.games.containsKey(id)) continue;    // solo nombres de juegos conocidos
+                ByteArrayOutputStream data = new ByteArrayOutputStream();
+                for (int n; (n = zip.read(buf)) > 0 && data.size() <= MAX_BYTES; ) data.write(buf, 0, n);
+                if (data.size() > MAX_BYTES) continue;
+                if (write(packFile(id), decode(data.toByteArray(), 1200))) count++;
+            }
+        }
+        // El paquete sustituye a lo que se habia descargado antes
+        for (Library.Game g : library.games.values())
+            if (packed(g) != null) file(g.id).delete();
+        return count;
+    }
+
+    void reload() {
+        cache.evictAll();
+        changed.run();
+    }
+
     /** Caratula con su reflejo debajo (W x H+MIRROR). */
     Bitmap get(Library.Game g) {
         Bitmap done = cache.get(g.id);
         if (done != null) return done;
-        Bitmap art = BitmapFactory.decodeFile(file(g.id).getPath());
+        File own = file(g.id);
+        File source = own.exists() || packed(g) == null ? own : packed(g);
+        Bitmap art = BitmapFactory.decodeFile(source.getPath());
         done = compose(g, art);
         cache.put(g.id, done);
         if (art == null && tried.add(g.id)) download(g, false);
@@ -222,7 +274,10 @@ final class Covers {
 
     /** Descarga una imagen (solo https, con limite de tamaño). */
     private static Bitmap fetch(String url, int maxSide) throws IOException {
-        byte[] data = bytes(url, MAX_BYTES);
+        return decode(bytes(url, MAX_BYTES), maxSide);
+    }
+
+    private static Bitmap decode(byte[] data, int maxSide) {
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(data, 0, data.length, o);
@@ -315,15 +370,19 @@ final class Covers {
     }
 
     private boolean save(String id, Bitmap art) throws IOException {
+        return write(file(id), art);
+    }
+
+    private boolean write(File dest, Bitmap art) throws IOException {
         if (art == null) return false;
         float k = Math.min(1f, 600f / Math.max(art.getWidth(), art.getHeight()));
         Bitmap small = Bitmap.createScaledBitmap(art, Math.max(1, Math.round(art.getWidth() * k)),
                 Math.max(1, Math.round(art.getHeight() * k)), true);
-        File tmp = new File(file(id).getPath() + ".tmp");
+        File tmp = new File(dest.getPath() + ".tmp");
         try (OutputStream out = new FileOutputStream(tmp)) {
             small.compress(Bitmap.CompressFormat.PNG, 100, out);
         }
-        return tmp.renameTo(file(id));
+        return tmp.renameTo(dest);
     }
 
     void delete(String id) {
