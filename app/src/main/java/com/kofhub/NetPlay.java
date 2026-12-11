@@ -11,6 +11,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.zip.CRC32;
 
 /**
@@ -19,7 +20,7 @@ import java.util.zip.CRC32;
  */
 final class NetPlay {
     static final int PORT = 7845;
-    private static final int MAGIC = 0x4B4F4648, VERSION = 3;
+    private static final int MAGIC = 0x4B4F4648, VERSION = 4;
     private static final int INPUT = 1, CHECK = 2, STATE = 3, SCORE = 4;
     private static final int CHECK_EVERY = 600;           // unos 10 segundos
     private static final int MAX_STATE = 32 << 20;
@@ -93,21 +94,37 @@ final class NetPlay {
         return (int) Math.max(2, Math.min(15, Math.ceil(roundTripMs / 2.0 / 16.9) + 1));
     }
 
-    /** El anfitrion manda su estado inicial y el invitado lo carga. Despues empieza la lectura. */
-    void sync(Machine m, BooleanSupplier alive) throws IOException {
+    /**
+     * Deja a los dos con el mismo estado inicial. Si ya coinciden (mismos archivos) no se manda
+     * nada pesado; si no, el anfitrion envia el suyo. Despues empieza la lectura.
+     */
+    void sync(Machine m, BooleanSupplier alive, Consumer<String> progress) throws IOException {
         // El invitado puede tardar en cargar los archivos del juego
-        socket.setSoTimeout(60000);
+        socket.setSoTimeout(90000);
+        byte[] state = m.save();
+        if (state == null) throw new IOException("El emulador no pudo crear el estado.");
         if (host) {
-            byte[] state = m.save();
-            if (state == null) throw new IOException("El emulador no pudo crear el estado.");
-            sendState(state);
-            if (in.readByte() != 1) throw new IOException("El invitado no pudo cargar el estado. Revisen los archivos.");
-        } else {
-            if (in.readByte() != STATE) throw new IOException("Respuesta inesperada.");
-            boolean ok = m.load(readState());
-            out.writeByte(ok ? 1 : 0);
+            progress.accept("Esperando a que tu amigo cargue el juego…");
+            out.writeLong(crc(state));
             out.flush();
-            if (!ok) throw new IOException("Tus archivos no coinciden con los del anfitrión.");
+            if (in.readByte() == 0) {
+                progress.accept("Enviando la partida a tu amigo…");
+                sendState(state);
+                if (in.readByte() != 1)
+                    throw new IOException("El invitado no pudo cargar el estado. Revisen los archivos.");
+            }
+        } else {
+            progress.accept("Esperando al anfitrión…");
+            boolean same = in.readLong() == crc(state);
+            out.writeByte(same ? 1 : 0);
+            out.flush();
+            if (!same) {
+                if (in.readByte() != STATE) throw new IOException("Respuesta inesperada.");
+                boolean ok = m.load(readState(percent -> progress.accept("Recibiendo la partida… " + percent + "%")));
+                out.writeByte(ok ? 1 : 0);
+                out.flush();
+                if (!ok) throw new IOException("Tus archivos no coinciden con los del anfitrión.");
+            }
         }
         socket.setSoTimeout(0);
         for (int i = 0; i < delay; i++) {
@@ -222,11 +239,17 @@ final class NetPlay {
         } catch (IOException ignored) { }
     }
 
-    private byte[] readState() throws IOException {
+    private byte[] readState(IntConsumer percent) throws IOException {
         int size = in.readInt();
         if (size <= 0 || size > MAX_STATE) throw new IOException("Estado inválido.");
         byte[] state = new byte[size];
-        in.readFully(state);
+        for (int got = 0, shown = -1; got < size; ) {
+            int n = Math.min(16 * 1024, size - got);
+            in.readFully(state, got, n);
+            got += n;
+            int now = (int) (got * 100L / size);
+            if (percent != null && now != shown) percent.accept(shown = now);
+        }
         return state;
     }
 
@@ -236,7 +259,7 @@ final class NetPlay {
                 int type = in.readByte();
                 if (type == INPUT) remote.add(in.readInt() & 0xFFFF);
                 else if (type == CHECK) checks.add(in.readLong());
-                else if (type == STATE) states.add(readState());
+                else if (type == STATE) states.add(readState(null));
                 else if (type == SCORE) {
                     int kind = in.readByte();
                     boolean won = in.readBoolean();

@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -39,8 +40,13 @@ final class Relay {
         "tls://broker.hivemq.com:8883",
         "tls://test.mosquitto.org:8886",
     };
-    private static final String ROOT = "kofhub/v1/";
-    private static final int CHUNK = 16 * 1024;
+    private static final String ROOT = "kofhub/v2/";
+    private static final int CHUNK = 8 * 1024;
+    // Entrega segura: el servidor puede perder mensajes, asi que se confirman y se reenvian
+    private static final int DATA = 1, ACK = 2, HEADER = 9;
+    private static final int ACCEPT_SIZE = 17;               // respuesta a quien toca la puerta
+    private static final int WINDOW_BYTES = 96 * 1024, WINDOW_COUNT = 256;
+    private static final long GIVE_UP_MS = 45000;
     private static final byte[] BYE = {0};
 
     static final class Room {
@@ -163,6 +169,8 @@ final class Relay {
         SecretKeySpec key = key(password, roomId + session);
         BlockingQueue<byte[]> answer = new LinkedBlockingQueue<>();
         Tunnel tunnel = new Tunnel();
+        // El anfitrion empieza a mandar datos justo despues de aceptar: hay que guardarlos ya
+        tunnel.listen(base + "/h2g", hostBye);
         Mqtt mqtt = new Mqtt(server, "kof" + session, base + "/bye", BYE, new Mqtt.Listener() {
             @Override public void message(String topic, byte[] payload) {
                 if (!tunnel.deliver(topic, payload)) answer.add(payload);
@@ -206,19 +214,33 @@ final class Relay {
         volatile boolean dead;
         private Mqtt mqtt;
         private SecretKeySpec key;
-        private String inTopic, byeTopic, outTopic;
+        private volatile String inTopic, byeTopic;
+        private String outTopic;
         private int outDir, inDir;
         private Socket inner;
         private final BlockingQueue<byte[]> incoming = new LinkedBlockingQueue<>();
         private static final byte[] END = new byte[0];
+
+        // Envio (protegido por "this")
+        private final TreeMap<Long, byte[]> unacked = new TreeMap<>();
+        private int unackedBytes;
+        private long progress, resendAt, wait = 700, hurried;
+        private volatile boolean stopped;
+        // Recepcion
+        private volatile long expected;
+        private volatile boolean ackDue;
+
+        void listen(String in, String bye) {
+            byeTopic = bye;
+            inTopic = in;
+        }
 
         /** Crea el par de sockets locales y recuerda los temas de entrada, despedida y salida. */
         Socket open(Mqtt m, SecretKeySpec k, String in, String bye, String out, int outD, int inD)
                 throws IOException {
             mqtt = m;
             key = k;
-            inTopic = in;
-            byeTopic = bye;
+            listen(in, bye);
             outTopic = out;
             outDir = outD;
             inDir = inD;
@@ -235,7 +257,7 @@ final class Relay {
         boolean deliver(String topic, byte[] payload) {
             if (inTopic == null) return false;
             if (topic.equals(byeTopic)) incoming.add(END);
-            else if (topic.equals(inTopic) && payload.length > 16) incoming.add(payload);
+            else if (topic.equals(inTopic) && payload.length > ACCEPT_SIZE) incoming.add(payload);
             else return topic.endsWith("/knock");             // sala ocupada: se ignora
             return true;
         }
@@ -247,20 +269,33 @@ final class Relay {
 
         void start() {
             Thread down = new Thread(() -> {
-                long expected = 0;
                 Inflater inflater = new Inflater();
                 byte[] plain = new byte[CHUNK];
+                TreeMap<Long, byte[]> early = new TreeMap<>();    // llegaron antes de su turno
                 try {
                     OutputStream out = inner.getOutputStream();
                     while (true) {
                         byte[] msg = incoming.take();
                         if (msg == END) break;
-                        // Si el servidor perdio un mensaje, la huella no cuadra y se corta
-                        byte[] packed = crypt(Cipher.DECRYPT_MODE, key, inDir, expected++, msg, 0, msg.length);
-                        inflater.reset();
-                        inflater.setInput(packed);
-                        int n = inflater.inflate(plain);
-                        out.write(plain, 0, n);
+                        if (msg.length < HEADER + 16) continue;
+                        ByteBuffer head = ByteBuffer.wrap(msg, 0, HEADER);
+                        int type = head.get();
+                        long seq = head.getLong();
+                        if (type == ACK) {
+                            crypt(Cipher.DECRYPT_MODE, key, inDir + 4, seq, msg, HEADER, msg.length - HEADER);
+                            acknowledged(seq);
+                            continue;
+                        }
+                        if (type != DATA) continue;
+                        ackDue = true;                            // tambien si es repetido
+                        if (seq < expected || seq >= expected + 2 * WINDOW_COUNT) continue;
+                        early.put(seq, crypt(Cipher.DECRYPT_MODE, key, inDir, seq, msg, HEADER, msg.length - HEADER));
+                        for (byte[] packed; (packed = early.remove(expected)) != null; expected++) {
+                            inflater.reset();
+                            inflater.setInput(packed);
+                            int n = inflater.inflate(plain);
+                            out.write(plain, 0, n);
+                        }
                         out.flush();
                     }
                 } catch (IOException | GeneralSecurityException | DataFormatException | InterruptedException ignored) {
@@ -282,22 +317,96 @@ final class Relay {
                         deflater.setInput(buf, 0, n);
                         deflater.finish();
                         int size = deflater.deflate(packed);
-                        mqtt.publish(outTopic, crypt(Cipher.ENCRYPT_MODE, key, outDir, seq++, packed, 0, size));
+                        byte[] msg = frame(DATA, seq, crypt(Cipher.ENCRYPT_MODE, key, outDir, seq, packed, 0, size));
+                        synchronized (this) {
+                            // No saturar al servidor: esperar confirmaciones
+                            while (!stopped && (unackedBytes >= WINDOW_BYTES || unacked.size() >= WINDOW_COUNT))
+                                wait();
+                            if (stopped) break;
+                            if (unacked.isEmpty()) {
+                                progress = System.currentTimeMillis();
+                                resendAt = progress + wait;
+                            }
+                            unacked.put(seq, msg);
+                            unackedBytes += msg.length;
+                        }
+                        seq++;
+                        mqtt.publish(outTopic, msg);
                     }
-                } catch (IOException | GeneralSecurityException ignored) {
+                } catch (IOException | GeneralSecurityException | InterruptedException ignored) {
                 } finally {
                     deflater.end();
                     shutdown();
                 }
             }, "relevo-sube");
 
-            down.setDaemon(true);
-            up.setDaemon(true);
-            down.start();
-            up.start();
+            Thread care = new Thread(() -> {
+                try {
+                    while (!stopped) {
+                        Thread.sleep(80);
+                        if (ackDue) {
+                            ackDue = false;
+                            long next = expected;
+                            mqtt.publish(outTopic, frame(ACK, next,
+                                    crypt(Cipher.ENCRYPT_MODE, key, outDir + 4, next, BYE, 0, 0)));
+                        }
+                        List<byte[]> again = new ArrayList<>();
+                        synchronized (this) {
+                            long now = System.currentTimeMillis();
+                            if (!unacked.isEmpty() && now >= resendAt) {
+                                if (now - progress > GIVE_UP_MS) break;
+                                for (byte[] msg : unacked.values()) {
+                                    again.add(msg);
+                                    if (again.size() == 6) break;
+                                }
+                                wait = Math.min(3000, wait * 3 / 2);
+                                resendAt = now + wait;
+                            }
+                        }
+                        for (byte[] msg : again) mqtt.publish(outTopic, msg);
+                    }
+                } catch (IOException | GeneralSecurityException | InterruptedException ignored) {
+                } finally {
+                    shutdown();
+                }
+            }, "relevo-cuida");
+
+            for (Thread t : new Thread[] {down, up, care}) {
+                t.setDaemon(true);
+                t.start();
+            }
+        }
+
+        private static byte[] frame(int type, long seq, byte[] body) {
+            return ByteBuffer.allocate(HEADER + body.length).put((byte) type).putLong(seq).put(body).array();
+        }
+
+        /** El otro ya tiene todo lo anterior a "next". */
+        private synchronized void acknowledged(long next) {
+            boolean moved = false;
+            while (!unacked.isEmpty() && unacked.firstKey() < next) {
+                unackedBytes -= unacked.pollFirstEntry().getValue().length;
+                moved = true;
+            }
+            if (!moved) {
+                // Confirmacion repetida: al otro le llegan datos pero le falta el primero; reenviar ya
+                long now = System.currentTimeMillis();
+                if (unacked.size() > 1 && unacked.firstKey() == next && now - hurried > 450) {
+                    hurried = now;
+                    resendAt = now;
+                }
+                return;
+            }
+            progress = System.currentTimeMillis();
+            wait = 700;
+            resendAt = progress + wait;
+            notifyAll();
         }
 
         private synchronized void shutdown() {
+            if (stopped) return;
+            stopped = true;
+            notifyAll();
             try { inner.close(); } catch (IOException ignored) { }
             mqtt.close();                                     // sin DISCONNECT: el servidor avisa al otro
             incoming.add(END);

@@ -184,7 +184,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             socket.connect(new InetSocketAddress(address, NetPlay.PORT), 10000);
         }
         if (!running) throw new IOException("cancelado");
-        status("Sincronizando…");
+        status("Saludando al otro jugador…");
         String me = new Profile(this).name();
         return new NetPlay(socket, host, game, me.isEmpty() ? (host ? "Jugador 1" : "Jugador 2") : me);
     }
@@ -210,6 +210,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             }
         }
 
+        if (net != null) status("Cargando el juego…");
         // En linea los dos parten de una memoria limpia y no tocan tus partidas
         File saves = dir(net == null ? "saves" : "saves_net");
         if (net != null) wipe(saves);
@@ -230,9 +231,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         if (net != null) {
             startMatch(net);
             try {
-                net.sync(machine, () -> running);
+                net.sync(machine, () -> running, this::status);
             } catch (IOException e) {
-                if (running) fail("No se pudo sincronizar.\n" + e.getMessage());
+                if (running) fail("No se pudo sincronizar.\n" + (e instanceof SocketTimeoutException
+                        || e instanceof java.io.EOFException ? "Se cortó la conexión con el otro jugador." : e.getMessage()));
                 Core.unload();
                 return;
             }
