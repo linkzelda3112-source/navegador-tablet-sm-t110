@@ -23,8 +23,8 @@ marcar favorito, buscar carátula o poner tu propia imagen.
 
 ## Jugar en línea (2 jugadores)
 **2 jugadores en línea** → uno toca *Crear sala* y el otro *Ver salas*.
-- **A distancia:** *Abrir por internet* con contraseña. Usa un servidor MQTT público de pruebas como
-  relevo (EMQX, HiveMQ o Mosquitto). Los datos viajan cifrados con la contraseña; el nombre de la sala
+- **A distancia:** *Abrir por internet* (contraseña opcional). Usa un servidor MQTT público de pruebas como
+  relevo (EMQX, HiveMQ o Mosquitto). Con contraseña, los datos viajan cifrados con ella (sin contraseña cualquiera puede entrar); el nombre de la sala
   es visible. El servicio no tiene garantías.
 - **Misma Wi-Fi:** *Abrir en mi Wi-Fi*, sin contraseña.
 - Misma versión de la app y mismos archivos en los dos. En línea no hay guardado de estados.

@@ -40,10 +40,12 @@ final class Relay {
         "tls://broker.hivemq.com:8883",
         "tls://test.mosquitto.org:8886",
     };
-    private static final String ROOT = "kofhub/v2/";
+    private static final String ROOT = "kofhub/v3/";
     private static final int CHUNK = 8 * 1024;
     // Entrega segura: el servidor puede perder mensajes, asi que se confirman y se reenvian
-    private static final int DATA = 1, ACK = 2, HEADER = 9;
+    private static final int DATA = 1, ACK = 2, BUNDLE = 3, HEADER = 9;
+    // Cada envio repite lo aun no confirmado: si uno se pierde, el siguiente ya lo trae
+    private static final int REPEAT_COUNT = 8, REPEAT_BYTES = 1200;
     private static final int ACCEPT_SIZE = 17;               // respuesta a quien toca la puerta
     private static final int WINDOW_BYTES = 96 * 1024, WINDOW_COUNT = 256;
     private static final long GIVE_UP_MS = 45000;
@@ -51,9 +53,10 @@ final class Relay {
 
     static final class Room {
         final String server, id, game, name;
+        final boolean locked;
         volatile long seen;
-        Room(String server, String id, String game, String name) {
-            this.server = server; this.id = id; this.game = game; this.name = name;
+        Room(String server, String id, String game, String name, boolean locked) {
+            this.server = server; this.id = id; this.game = game; this.name = name; this.locked = locked;
         }
     }
 
@@ -67,6 +70,7 @@ final class Relay {
 
     /** PBKDF2-HMAC-SHA256 de un bloque (Android 7 no lo trae). */
     private static SecretKeySpec key(String password, String salt) throws IOException {
+        if (password.isEmpty()) password = "sala-abierta";     // sin contraseña: cualquiera puede entrar
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(password.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
@@ -121,7 +125,7 @@ final class Relay {
         boolean linked = false;
         try {
             mqtt.subscribe(room + "/knock");
-            byte[] ad = (game + "\n" + name.replace('\n', ' ')).getBytes(StandardCharsets.UTF_8);
+            byte[] ad = (game + "\n" + (password.isEmpty() ? "A" : "C") + "\n" + name.replace('\n', ' ')).getBytes(StandardCharsets.UTF_8);
             long next = 0;
             while (alive.getAsBoolean()) {
                 if (tunnel.dead) throw new IOException("Se perdió el servidor de salas");
@@ -275,26 +279,29 @@ final class Relay {
                 try {
                     OutputStream out = inner.getOutputStream();
                     while (true) {
-                        byte[] msg = incoming.take();
-                        if (msg == END) break;
-                        if (msg.length < HEADER + 16) continue;
-                        ByteBuffer head = ByteBuffer.wrap(msg, 0, HEADER);
-                        int type = head.get();
-                        long seq = head.getLong();
-                        if (type == ACK) {
-                            crypt(Cipher.DECRYPT_MODE, key, inDir + 4, seq, msg, HEADER, msg.length - HEADER);
-                            acknowledged(seq);
-                            continue;
-                        }
-                        if (type != DATA) continue;
-                        ackDue = true;                            // tambien si es repetido
-                        if (seq < expected || seq >= expected + 2 * WINDOW_COUNT) continue;
-                        early.put(seq, crypt(Cipher.DECRYPT_MODE, key, inDir, seq, msg, HEADER, msg.length - HEADER));
-                        for (byte[] packed; (packed = early.remove(expected)) != null; expected++) {
-                            inflater.reset();
-                            inflater.setInput(packed);
-                            int n = inflater.inflate(plain);
-                            out.write(plain, 0, n);
+                        byte[] received = incoming.take();
+                        if (received == END) break;
+                        for (byte[] msg : split(received)) {
+                            if (msg.length < HEADER + 16) continue;
+                            ByteBuffer head = ByteBuffer.wrap(msg, 0, HEADER);
+                            int type = head.get();
+                            long seq = head.getLong();
+                            if (type == ACK) {
+                                crypt(Cipher.DECRYPT_MODE, key, inDir + 4, seq, msg, HEADER, msg.length - HEADER);
+                                acknowledged(seq);
+                                continue;
+                            }
+                            if (type != DATA) continue;
+                            ackDue = true;                        // tambien si es repetido
+                            if (seq < expected || seq >= expected + 2 * WINDOW_COUNT || early.containsKey(seq))
+                                continue;
+                            early.put(seq, crypt(Cipher.DECRYPT_MODE, key, inDir, seq, msg, HEADER, msg.length - HEADER));
+                            for (byte[] packed; (packed = early.remove(expected)) != null; expected++) {
+                                inflater.reset();
+                                inflater.setInput(packed);
+                                int n = inflater.inflate(plain);
+                                out.write(plain, 0, n);
+                            }
                         }
                         out.flush();
                     }
@@ -318,6 +325,7 @@ final class Relay {
                         deflater.finish();
                         int size = deflater.deflate(packed);
                         byte[] msg = frame(DATA, seq, crypt(Cipher.ENCRYPT_MODE, key, outDir, seq, packed, 0, size));
+                        byte[] wire;
                         synchronized (this) {
                             // No saturar al servidor: esperar confirmaciones
                             while (!stopped && (unackedBytes >= WINDOW_BYTES || unacked.size() >= WINDOW_COUNT))
@@ -327,11 +335,12 @@ final class Relay {
                                 progress = System.currentTimeMillis();
                                 resendAt = progress + wait;
                             }
+                            wire = withPrevious(msg);
                             unacked.put(seq, msg);
                             unackedBytes += msg.length;
                         }
                         seq++;
-                        mqtt.publish(outTopic, msg);
+                        mqtt.publish(outTopic, wire);
                     }
                 } catch (IOException | GeneralSecurityException | InterruptedException ignored) {
                 } finally {
@@ -375,6 +384,39 @@ final class Relay {
                 t.setDaemon(true);
                 t.start();
             }
+        }
+
+        /** El mensaje nuevo, acompañado de los anteriores sin confirmar si son pequeños. */
+        private byte[] withPrevious(byte[] fresh) {
+            List<byte[]> parts = new ArrayList<>();
+            int size = fresh.length;
+            for (byte[] old : unacked.descendingMap().values()) {
+                if (parts.size() == REPEAT_COUNT || size + old.length > REPEAT_BYTES) break;
+                parts.add(0, old);
+                size += old.length;
+            }
+            if (parts.isEmpty()) return fresh;
+            parts.add(fresh);
+            ByteBuffer b = ByteBuffer.allocate(1 + size + 2 * parts.size()).put((byte) BUNDLE);
+            for (byte[] p : parts) b.putShort((short) p.length).put(p);
+            return b.array();
+        }
+
+        private static List<byte[]> split(byte[] received) {
+            List<byte[]> parts = new ArrayList<>();
+            if (received[0] != BUNDLE) {
+                parts.add(received);
+                return parts;
+            }
+            ByteBuffer b = ByteBuffer.wrap(received, 1, received.length - 1);
+            while (b.remaining() >= 2) {
+                int n = b.getShort() & 0xFFFF;
+                if (n > b.remaining()) break;
+                byte[] p = new byte[n];
+                b.get(p);
+                parts.add(p);
+            }
+            return parts;
         }
 
         private static byte[] frame(int type, long seq, byte[] body) {
@@ -428,11 +470,11 @@ final class Relay {
                     Mqtt m = new Mqtt(server, "kofl" + randomId(), null, null, new Mqtt.Listener() {
                         @Override public void message(String topic, byte[] payload) {
                             String id = topic.substring(topic.lastIndexOf('/') + 1);
-                            String[] f = new String(payload, StandardCharsets.UTF_8).split("\n", 2);
-                            if (f.length < 2 || !id.matches("[0-9a-f]{16}") || f[1].length() > 40) return;
+                            String[] f = new String(payload, StandardCharsets.UTF_8).split("\n", 3);
+                            if (f.length < 3 || !id.matches("[0-9a-f]{16}") || f[2].length() > 40) return;
                             synchronized (rooms) {
                                 if (rooms.size() > 50 && !rooms.containsKey(id)) return;
-                                Room r = new Room(server, id, f[0], f[1]);
+                                Room r = new Room(server, id, f[0], f[2], !f[1].equals("A"));
                                 r.seen = System.currentTimeMillis();
                                 rooms.put(id, r);
                             }

@@ -627,20 +627,19 @@ public class MainActivity extends Activity {
         back();
     }
 
-    /** Usa el juego elegido en el carrusel; si no esta listo, pregunta cual. */
+    /** Pregunta que juego usar en linea. */
     private void chooseGame(Consumer<Library.Game> then) {
         List<Library.Game> ready = readyGames();
         if (ready.isEmpty()) {
             Retro.message(this, "UPS", "Primero completa los archivos del juego.");
             return;
         }
-        String last = settings.get("last", "");
-        for (Library.Game g : ready) {
-            if (g.id.equals(last)) {
-                then.accept(g);
-                return;
-            }
+        if (ready.size() == 1) {
+            then.accept(ready.get(0));
+            return;
         }
+        String last = settings.get("last", "");
+        ready.sort((x, y) -> Boolean.compare(y.id.equals(last), x.id.equals(last)));   // el ultimo, arriba
         String[] titles = new String[ready.size()];
         for (int i = 0; i < titles.length; i++) titles[i] = ready.get(i).name();
         Retro.dialog(this, "¿QUÉ JUEGO?", null, titles, i -> then.accept(ready.get(i)), null);
@@ -656,14 +655,14 @@ public class MainActivity extends Activity {
         label("Nombre de la sala (lo ven otros)", 12, Retro.DIM, 0, 14);
         EditText name = Retro.field(this, settings.get("room", "Sala de " + profile.name()), "Mi sala", 24);
         list.addView(name, Retro.gap(this, 6));
-        label("Contraseña (dísela a tu amigo)", 12, Retro.DIM, 0, 14);
-        EditText password = Retro.field(this, settings.get("password", ""), "mínimo 4 caracteres", 24);
+        label("Contraseña (opcional; vacía = cualquiera puede entrar)", 12, Retro.DIM, 0, 14);
+        EditText password = Retro.field(this, settings.get("password", ""), "sin contraseña", 24);
         list.addView(password, Retro.gap(this, 6));
 
         button("ABRIR POR INTERNET", "Tu amigo está en otra casa", 0xFFA8174F, Retro.YELLOW, () -> {
             String pass = password.getText().toString().trim();
-            if (pass.length() < 4) {
-                Retro.message(this, "CONTRASEÑA", "Escribe al menos 4 caracteres.");
+            if (!pass.isEmpty() && pass.length() < 4) {
+                Retro.message(this, "CONTRASEÑA", "Usa al menos 4 caracteres, o déjala vacía.");
                 return;
             }
             settings.set("password", pass);
@@ -724,12 +723,17 @@ public class MainActivity extends Activity {
                     () -> enter(r.game, "join", i -> i.putExtra("address", r.address))), Retro.gap(this, 10));
         }
         for (Relay.Room r : netRooms) {
-            roomList.addView(Retro.button(this, r.name, "Internet · " + title(r.game), 0xFF3B2D86, Retro.PINK,
-                    () -> askPassword(r)), Retro.gap(this, 10));
+            roomList.addView(Retro.button(this, r.name, (r.locked ? "Internet con contraseña · " : "Internet abierta · ")
+                    + title(r.game), 0xFF3B2D86, Retro.PINK, () -> askPassword(r)), Retro.gap(this, 10));
         }
     }
 
     private void askPassword(Relay.Room r) {
+        if (!r.locked) {
+            enter(r.game, "join-net", i -> i.putExtra("server", r.server).putExtra("room", r.id)
+                    .putExtra("password", ""));
+            return;
+        }
         EditText input = Retro.field(this, "", "contraseña", 24);
         Retro.dialog(this, r.name, input, new String[] {"ENTRAR", "CANCELAR"}, n -> {
             if (n != 0) return;

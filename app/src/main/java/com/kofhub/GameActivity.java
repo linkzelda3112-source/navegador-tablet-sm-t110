@@ -147,7 +147,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         Intent intent = getIntent();
         String password = intent.getStringExtra("password");
         if (online.equals("host-net")) {
-            status("Sala “" + intent.getStringExtra("room") + "” en internet\nContraseña: " + password
+            status("Sala “" + intent.getStringExtra("room") + "” en internet\n" + (password.isEmpty() ? "Abierta, sin contraseña" : "Contraseña: " + password)
                     + "\n\nEsperando a tu amigo…\nAtrás para cancelar");
             socket = Relay.host(intent.getStringExtra("room"), game, password, () -> running);
         } else if (online.equals("join-net")) {

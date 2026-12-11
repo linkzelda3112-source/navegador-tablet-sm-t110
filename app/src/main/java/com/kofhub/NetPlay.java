@@ -20,7 +20,7 @@ import java.util.zip.CRC32;
  */
 final class NetPlay {
     static final int PORT = 7845;
-    private static final int MAGIC = 0x4B4F4648, VERSION = 4;
+    private static final int MAGIC = 0x4B4F4648, VERSION = 5;
     private static final int INPUT = 1, CHECK = 2, STATE = 3, SCORE = 4;
     private static final int CHECK_EVERY = 600;           // unos 10 segundos
     private static final int MAX_STATE = 32 << 20;
@@ -78,7 +78,9 @@ final class NetPlay {
                 in.readByte();
                 worst = Math.max(worst, System.nanoTime() - t);
             }
-            delay = delayFor(worst / 1_000_000);
+            // Por internet (relevo local) la latencia varia mucho: se deja mas colchon
+            boolean relayed = socket.getInetAddress().isLoopbackAddress();
+            delay = delayFor(worst / 1_000_000) + (relayed ? 3 : 0);
             out.writeInt(delay);
             out.flush();
         } else {
@@ -86,7 +88,7 @@ final class NetPlay {
                 out.writeByte(in.readByte());
                 out.flush();
             }
-            delay = Math.max(1, Math.min(15, in.readInt()));
+            delay = Math.max(1, Math.min(18, in.readInt()));
         }
     }
 
@@ -207,7 +209,7 @@ final class NetPlay {
                     return value;
                 }
                 if (broken != null) throw new IOException(broken);
-                if (!shown && System.nanoTime() - since > 700_000_000L) {
+                if (!shown && System.nanoTime() - since > 2_000_000_000L) {
                     shown = true;
                     waiting.accept(true);
                 }
