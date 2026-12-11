@@ -20,8 +20,8 @@ import java.util.zip.CRC32;
  */
 final class NetPlay {
     static final int PORT = 7845;
-    private static final int MAGIC = 0x4B4F4648, VERSION = 5;
-    private static final int INPUT = 1, CHECK = 2, STATE = 3, SCORE = 4;
+    private static final int MAGIC = 0x4B4F4648, VERSION = 6;
+    private static final int INPUT = 1, CHECK = 2, STATE = 3, SCORE = 4, PING = 5, PONG = 6;
     private static final int CHECK_EVERY = 600;           // unos 10 segundos
     private static final int MAX_STATE = 32 << 20;
 
@@ -43,7 +43,8 @@ final class NetPlay {
     final String rival;                     // nombre del otro jugador
     volatile Match.Wire scores;             // quien recibe las anotaciones
     private int frame;
-    int resyncs;
+    volatile int resyncs;
+    volatile int ping = -1;                 // ida y vuelta en ms, -1 = sin medir
     private long pending = -1;              // huella propia por comparar
     private int compareAt;
 
@@ -151,6 +152,8 @@ final class NetPlay {
             out.flush();
         }
 
+        if (frame % 120 == 30) stamp(PING, System.nanoTime());
+
         if (frame > 0 && frame % CHECK_EVERY == 0) {
             pending = crc(m.save());
             compareAt = frame + delay + 1;
@@ -170,6 +173,14 @@ final class NetPlay {
         players[1] = host ? theirs : own;
         frame++;
         return true;
+    }
+
+    private void stamp(int type, long time) throws IOException {
+        synchronized (out) {
+            out.writeByte(type);
+            out.writeLong(time);
+            out.flush();
+        }
     }
 
     private static long crc(byte[] state) {
@@ -262,6 +273,8 @@ final class NetPlay {
                 if (type == INPUT) remote.add(in.readInt() & 0xFFFF);
                 else if (type == CHECK) checks.add(in.readLong());
                 else if (type == STATE) states.add(readState(null));
+                else if (type == PING) stamp(PONG, in.readLong());
+                else if (type == PONG) ping = (int) ((System.nanoTime() - in.readLong()) / 1_000_000);
                 else if (type == SCORE) {
                     int kind = in.readByte();
                     boolean won = in.readBoolean();

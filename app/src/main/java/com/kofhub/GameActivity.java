@@ -44,6 +44,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private TextView score;
     private volatile Match match;
     private volatile String rival;
+    private String link = "";               // estado de la conexion, bajo el marcador
     private final java.util.concurrent.ExecutorService sender =
             java.util.concurrent.Executors.newSingleThreadExecutor();
     private volatile boolean smooth, scanlines;
@@ -93,6 +94,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         score = new TextView(this);
         score.setTextColor(Retro.YELLOW);
         score.setTextSize(14);
+        score.setGravity(android.view.Gravity.CENTER);
         score.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
         score.setBackgroundColor(0x90120C2B);
         score.setPadding(28, 12, 28, 12);
@@ -266,11 +268,15 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         long next = System.nanoTime();
         float applied = -1;
         int[] both = new int[2];
+        int counted = 0;
+        long since = System.nanoTime();
 
         while (running) {
             if (!resumed || dialogs > 0) {
                 try { Thread.sleep(30); } catch (InterruptedException e) { break; }
                 next = System.nanoTime();
+                since = next;
+                counted = 0;
                 continue;
             }
             if (saveSlot > 0) {
@@ -295,6 +301,18 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 }
                 p1 = both[0];
                 p2 = both[1];
+            }
+            if (net != null && ++counted == 120) {
+                long now = System.nanoTime();
+                long speed = Math.min(100, Math.round(counted / ((now - since) / 1e9) / Core.fps() * 100));
+                String text = "\n" + (net.ping < 0 ? "" : "ping " + net.ping + " ms · ") + "velocidad " + speed + "%"
+                        + (net.resyncs > 0 ? " · ajustes " + net.resyncs : "");
+                since = now;
+                counted = 0;
+                runOnUiThread(() -> {
+                    link = text;
+                    if (match != null && !isFinishing()) showScore();
+                });
             }
             int n = Core.run(p1, p2, audio);
             if (applied != volume) track.setVolume(applied = volume);
@@ -435,7 +453,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     private void showScore() {
         Profile.Rival total = new Profile(this).rival(rival);
-        score.setText("TÚ " + match.wins + " - " + match.losses + " " + rival + "  🏆");
+        score.setText("TÚ " + match.wins + " - " + match.losses + " " + rival + "  🏆" + link);
         score.setContentDescription("Marcador. Historial: " + total.wins + " ganadas, " + total.losses + " perdidas");
     }
 

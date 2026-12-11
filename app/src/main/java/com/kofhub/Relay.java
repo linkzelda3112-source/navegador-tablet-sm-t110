@@ -45,7 +45,9 @@ final class Relay {
     // Entrega segura: el servidor puede perder mensajes, asi que se confirman y se reenvian
     private static final int DATA = 1, ACK = 2, BUNDLE = 3, HEADER = 9;
     // Cada envio repite lo aun no confirmado: si uno se pierde, el siguiente ya lo trae
-    private static final int REPEAT_COUNT = 8, REPEAT_BYTES = 1200;
+    private static final int REPEAT_COUNT = 3, REPEAT_BYTES = 400;
+    // Los servidores publicos frenan a quien publica demasiado seguido: se agrupan los envios
+    private static final long PACE_MS = 48, ACK_MS = 150;
     private static final int ACCEPT_SIZE = 17;               // respuesta a quien toca la puerta
     private static final int WINDOW_BYTES = 96 * 1024, WINDOW_COUNT = 256;
     private static final long GIVE_UP_MS = 45000;
@@ -319,7 +321,15 @@ final class Relay {
                 Deflater deflater = new Deflater(Deflater.BEST_SPEED);
                 try {
                     InputStream in = inner.getInputStream();
+                    long sent = 0;
                     for (int n; (n = in.read(buf)) > 0; ) {
+                        long early = sent + PACE_MS - System.currentTimeMillis();
+                        if (n < CHUNK && early > 0) {
+                            Thread.sleep(early);
+                            int more = Math.min(in.available(), CHUNK - n);
+                            if (more > 0) n += Math.max(0, in.read(buf, n, more));
+                        }
+                        sent = System.currentTimeMillis();
                         deflater.reset();
                         deflater.setInput(buf, 0, n);
                         deflater.finish();
@@ -351,9 +361,11 @@ final class Relay {
 
             Thread care = new Thread(() -> {
                 try {
+                    long acked = 0;
                     while (!stopped) {
-                        Thread.sleep(80);
-                        if (ackDue) {
+                        Thread.sleep(50);
+                        if (ackDue && System.currentTimeMillis() - acked >= ACK_MS) {
+                            acked = System.currentTimeMillis();
                             ackDue = false;
                             long next = expected;
                             mqtt.publish(outTopic, frame(ACK, next,
