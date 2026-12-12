@@ -180,6 +180,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         boolean skip = settings.frameskip();
         // opciones del nucleo (se leen cuando el nucleo las pide al cargar)
         Core.option("gpsp_frameskip", skip ? "auto" : "disabled");
+        Core.option("snes9x_2005_frameskip", skip ? "auto" : "disabled");
         Core.option("fbneo-neogeo-mode", "DIPSWITCH");
         Core.option("fbneo-samplerate", "44100");
         Core.option("fbneo-frameskip-type", skip ? "Auto" : "disabled");
