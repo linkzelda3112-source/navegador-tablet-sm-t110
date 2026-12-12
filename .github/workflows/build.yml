@@ -100,7 +100,7 @@ jobs:
           path: core-fbneo
           key: core-fbneo-neogeo-armv7-${{ env.FBNEO_COMMIT }}-ndk23-v1
 
-      - name: Compilar el núcleo de Neo Geo (FinalBurn Neo, sin NEON, Android 4.3+)
+      - name: Compilar el núcleo de Neo Geo (FinalBurn Neo, sin NEON, Android 4.2)
         if: steps.fbneo.outputs.cache-hit != 'true'
         continue-on-error: true
         run: |
@@ -114,7 +114,11 @@ jobs:
           sed -i 's#Makefile\.all#Makefile.neogeo#' jni/Android.mk
           # el Galaxy Tab 3 Lite puede no traer NEON: se compila sin esas instrucciones
           sed -i 's/HAVE_NEON               := 1/HAVE_NEON               := 0/; /LOCAL_ARM_NEON := true/d' jni/Android.mk
-          "$NDK/ndk-build" -j"$(nproc)" SUBSET=neogeo APP_ABI=armeabi-v7a APP_PLATFORM=android-18 \
+          # Android 4.2 (API 17) no trae getauxval: se define aqui (sin datos del procesador)
+          echo 'unsigned long getauxval(unsigned long t) { (void)t; return 0; }' > "$PWD/getauxval_stub.c"
+          sed -i "s#^include \$(BUILD_SHARED_LIBRARY)#LOCAL_SRC_FILES += $PWD/getauxval_stub.c\ninclude \$(BUILD_SHARED_LIBRARY)#" jni/Android.mk
+          grep -n getauxval_stub jni/Android.mk
+          "$NDK/ndk-build" -j"$(nproc)" SUBSET=neogeo APP_ABI=armeabi-v7a APP_PLATFORM=android-17 \
             NDK_PROJECT_PATH="$PWD" APP_BUILD_SCRIPT="$PWD/jni/Android.mk" NDK_APPLICATION_MK="$PWD/jni/Application.mk"
           cp libs/armeabi-v7a/libretro.so "$GITHUB_WORKSPACE/core-fbneo/libfbneo.so"
           cp ../../license.txt "$GITHUB_WORKSPACE/core-fbneo/FBNEO-LICENSE.txt"
