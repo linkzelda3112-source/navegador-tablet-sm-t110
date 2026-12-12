@@ -352,7 +352,18 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
                             lib.played(g);
                             Intent i = new Intent(MainActivity.this, GameActivity.class);
                             i.putExtra("rom", rom.getAbsolutePath());
-                            i.putExtra("core", g.coreLib(settings.gbaCore()));
+                            String core = g.coreLib(settings.gbaCore());
+                            // si gpSP se cerro de golpe la vez anterior, se pasa a VBA (mas lento pero seguro)
+                            File guard = new File(getFilesDir(), "gpsp_try");
+                            if (core.equals("libgpsp.so") && guard.exists()) {
+                                guard.delete();
+                                settings.setGbaCore(1);
+                                core = "libvba.so";
+                                Toast.makeText(MainActivity.this,
+                                        "El núcleo rápido de GBA se cerró en esta tablet; uso el compatible (VBA).",
+                                        Toast.LENGTH_LONG).show();
+                            }
+                            i.putExtra("core", core);
                             i.putExtra("system", g.system);
                             i.putExtra("title", g.title);
                             i.putExtra("id", g.id);

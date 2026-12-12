@@ -134,6 +134,7 @@ final class Library {
                 return new Game(f, named);
             }
             z = new ZipFile(f);
+            Set<String> names = new HashSet<String>();
             Set<Long> crcs = new HashSet<Long>();
             Enumeration<? extends ZipEntry> en = z.entries();
             while (en.hasMoreElements()) {
@@ -141,8 +142,15 @@ final class Library {
                 if (e.isDirectory()) continue;
                 int sys = systemOf(e.getName());
                 if (sys >= 0) return new Game(f, sys, e.getName());
+                names.add(e.getName().toLowerCase());
                 long c = e.getCrc();
                 if (c > 0) crcs.add(c);
+            }
+            // la BIOS de Neo Geo con otro nombre (trae sp-s2.sp1 o similares)
+            if ((names.contains("sp-s2.sp1") || names.contains("sp-s.sp1") || names.contains("sp-u2.sp1"))
+                    && names.contains("000-lo.lo")) {
+                if (neoBios == null) neoBios = f;
+                return null;
             }
             // un zip de Neo Geo con otro nombre: se reconoce por lo que trae adentro
             NeoDb.Entry e = db.byCrc(crcs);
@@ -202,7 +210,7 @@ final class Library {
                 && (!bios.exists() || bios.length() != neoBios.length())) {
             copy(new java.io.FileInputStream(neoBios), bios);
         }
-        if (!bios.exists()) throw new Exception("Falta neogeo.zip (la BIOS de Neo Geo). Ponla en la misma carpeta que los juegos.");
+        if (!bios.exists()) throw new Exception("Falta la BIOS de Neo Geo (neogeo.zip). Toca X Agregar y elige ese archivo, o ponlo en la misma carpeta que los juegos.");
         NeoDb.Entry e = NeoDb.get(ctx).games.get(g.neoId);
         if (e != null && e.parent.length() > 0) {
             File par = neoZips.get(e.parent);

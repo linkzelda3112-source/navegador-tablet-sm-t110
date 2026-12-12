@@ -184,12 +184,20 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         Core.option("fbneo-neogeo-mode", "DIPSWITCH");
         Core.option("fbneo-samplerate", "44100");
         Core.option("fbneo-frameskip-type", skip ? "Auto" : "disabled");
+        final File guard = new File(getFilesDir(), "gpsp_try");
+        if (lib.equals("libgpsp.so")) {
+            try {
+                guard.createNewFile();
+            } catch (Exception ignored) {
+            }
+        }
         boolean ok = Core.load(dirLib + lib, rom, dir("system").getPath(), saves.getPath());
         if (!ok && lib.equals("libgpsp.so")) {
             Core.unload();
             ok = Core.load(dirLib + "libvba.so", rom, dir("system").getPath(), saves.getPath());
         }
         if (!ok) {
+            guard.delete();
             String log = Core.log();
             fail("El núcleo no pudo abrir este archivo.\n\n" + (log == null ? "" : log));
             return;
@@ -218,6 +226,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         final long frameNs = (long) (1e9 / Core.fps());
         long next = System.nanoTime();
         long lastRam = next;
+        long started = next;
         float applied = -1f;
         boolean idle = false;
 
@@ -298,6 +307,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             } else if (wait < -100000000L) {
                 next = System.nanoTime();
             }
+            if (System.nanoTime() - started > 6000000000L && guard.exists()) guard.delete();   // arranco bien
             if (System.nanoTime() - lastRam > 20000000000L) {
                 lastRam = System.nanoTime();
                 Core.saveRam(ram);
@@ -305,6 +315,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         }
         Core.saveRam(ram);
         Core.unload();
+        guard.delete();
         try {
             track.stop();
         } catch (Exception ignored) {

@@ -26,6 +26,7 @@ final class Settings {
 
     void cycleScreen() { p.set("screen", (screen() + 1) % SCREEN.length); }
     void toggleSmooth() { p.set("smooth", !smooth()); }
+    void setGbaCore(int v) { p.set("gbacore", v); }
     void cycleGbaCore() { p.set("gbacore", (gbaCore() + 1) % GBA_CORE.length); }
     void toggleFrameskip() { p.set("frameskip", !frameskip()); }
     void cycleVolume() { p.set("volume", (volume() + 1) % VOLUME.length); }
