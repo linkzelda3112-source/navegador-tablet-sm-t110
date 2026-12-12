@@ -35,7 +35,7 @@ import java.util.List;
 public class MainActivity extends Activity implements Carousel.Listener, Covers.Listener {
 
     private static final int REQ_ADD = 21, REQ_IMAGE = 22;
-    private static final String[] FILTERS = {"TODOS", "SNES", "GBA", "FAVORITOS"};
+    private static final String[] FILTERS = {"TODOS", "SNES", "GBA", "NEO GEO", "FAVORITOS"};
 
     private Library lib;
     private Covers covers;
@@ -271,7 +271,8 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
         for (Game g : all) {
             if (filter == 1 && g.system != Game.SNES) continue;
             if (filter == 2 && g.system != Game.GBA) continue;
-            if (filter == 3 && !lib.favorite(g)) continue;
+            if (filter == 3 && g.system != Game.NEO) continue;
+            if (filter == 4 && !lib.favorite(g)) continue;
             shown.add(g);
         }
         int keep = 0;
@@ -279,15 +280,15 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
             for (int i = 0; i < shown.size(); i++) if (shown.get(i).id.equals(keepId)) keep = i;
         }
         carousel.show(shown, keep);
-        int snes = 0, gba = 0;
+        int snes = 0, gba = 0, neo = 0;
         for (Game g : all) {
-            if (g.system == Game.SNES) snes++; else gba++;
+            if (g.system == Game.SNES) snes++; else if (g.system == Game.GBA) gba++; else neo++;
         }
         subtitle.setText(all.isEmpty() ? "Sin juegos todavía"
-                : snes + " de SNES  ·  " + gba + " de GBA");
+                : snes + " de SNES  ·  " + gba + " de GBA  ·  " + neo + " de NEO GEO");
         if (shown.isEmpty()) {
             empty.setText(all.isEmpty()
-                    ? "No encontré juegos en el tablet.\n\nCopia tus archivos .smc, .sfc (SNES) o .gba (GBA),\no toca X Agregar para elegir uno."
+                    ? "No encontré juegos en el tablet.\n\nCopia tus archivos .smc, .sfc (SNES), .gba (GBA)\no .zip de Neo Geo (con neogeo.zip),\no toca X Agregar para elegir uno."
                     : "No hay juegos en este filtro.\n\nToca arriba a la derecha para cambiarlo.");
             empty.setVisibility(View.VISIBLE);
         } else {
@@ -351,6 +352,7 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
                             lib.played(g);
                             Intent i = new Intent(MainActivity.this, GameActivity.class);
                             i.putExtra("rom", rom.getAbsolutePath());
+                            i.putExtra("core", g.coreLib(settings.gbaCore()));
                             i.putExtra("system", g.system);
                             i.putExtra("title", g.title);
                             i.putExtra("id", g.id);
@@ -374,7 +376,7 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
         if (g == null) return;
         lib.setFavorite(g, !lib.favorite(g));
         selected(carousel.index());
-        if (filter == 3) applyFilter(g.id);
+        if (filter == 4) applyFilter(g.id);
     }
 
     // ---------- detalles ----------
@@ -549,11 +551,13 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
     private void showSettings() {
         final String[] items = {
                 "PANTALLA: " + Settings.SCREEN[settings.screen()],
-                "SUAVIZADO: " + (settings.smooth() ? "SÍ" : "NO"),
+                "ESCALADO RÁPIDO Y SUAVE (GPU): " + (settings.smooth() ? "SÍ" : "NO"),
                 "VOLUMEN: " + Settings.VOLUME[settings.volume()],
                 "BOTONES EN PANTALLA: " + Settings.SIZE[settings.size()],
                 "VIBRACIÓN: " + (settings.vibrate() ? "SÍ" : "NO"),
                 "CARÁTULAS DE INTERNET: " + (settings.onlineCovers() ? "SÍ" : "NO"),
+                "NÚCLEO DE GBA: " + Settings.GBA_CORE[settings.gbaCore()],
+                "SALTAR CUADROS SI VA LENTO (GBA Y NEO GEO): " + (settings.frameskip() ? "SÍ" : "NO"),
                 "BUSCAR JUEGOS DE NUEVO",
                 "BUSCAR ACTUALIZACIÓN  (versión " + Updater.installedName(this) + ", compilación "
                         + Updater.installedBuild(this) + ")",
@@ -572,15 +576,17 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
                             case 3: settings.cycleSize(); break;
                             case 4: settings.toggleVibrate(); break;
                             case 5: settings.toggleOnline(); break;
-                            case 6: {
+                            case 6: settings.cycleGbaCore(); break;
+                            case 7: settings.toggleFrameskip(); break;
+                            case 8: {
                                 Game g = current();
                                 rescan(g == null ? null : g.id);
                                 return;
                             }
-                            case 7:
+                            case 9:
                                 checkUpdate(true);
                                 return;
-                            case 8:
+                            case 10:
                                 openApps();
                                 return;
                             default:

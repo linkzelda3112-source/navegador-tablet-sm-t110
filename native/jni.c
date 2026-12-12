@@ -60,6 +60,20 @@ FN(jdouble, sampleRate)(JNIEnv *e, jclass c) { return host_sample_rate(); }
 FN(jfloat, aspect)(JNIEnv *e, jclass c)      { return host_aspect(); }
 FN(void, unload)(JNIEnv *e, jclass c)        { host_unload(); }
 FN(void, reset)(JNIEnv *e, jclass c)         { host_reset(); }
+FN(void, option)(JNIEnv *e, jclass c, jstring key, jstring value)
+{
+    const char *k = (*e)->GetStringUTFChars(e, key, 0);
+    const char *v = (*e)->GetStringUTFChars(e, value, 0);
+    host_set_option(k, v);
+    (*e)->ReleaseStringUTFChars(e, key, k);
+    (*e)->ReleaseStringUTFChars(e, value, v);
+}
+
+FN(void, buffer)(JNIEnv *e, jclass c, jint occupancy, jboolean underrun)
+{
+    host_set_buffer(occupancy < 0 ? 0 : (unsigned)occupancy, underrun ? 1 : 0);
+}
+
 FN(jstring, log)(JNIEnv *e, jclass c)        { return (*e)->NewStringUTF(e, host_log()); }
 
 #define PATH_FN(name, call) \

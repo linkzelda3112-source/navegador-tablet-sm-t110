@@ -8,6 +8,8 @@ int  host_load(const char *core, const char *rom, const char *system_dir, const 
 void host_run(unsigned pad);
 void host_unload(void);
 void host_reset(void);
+void host_set_option(const char *key, const char *value);
+void host_set_buffer(unsigned occupancy, int underrun);
 
 const uint32_t *host_frame(unsigned *w, unsigned *h);   /* RGBA en memoria */
 const int16_t  *host_audio(size_t *frames);             /* estereo, ultimo cuadro */

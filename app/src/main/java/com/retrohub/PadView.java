@@ -32,7 +32,7 @@ final class PadView extends View {
         }
     }
 
-    private final boolean snes;
+    private final int system;
     private final Btn[] btns;
     private final Btn menu = new Btn("≡", 0, 0xFFB0B0C0, false);
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -45,13 +45,26 @@ final class PadView extends View {
     private int alpha = 0x80;
     private boolean vibrate = true;
 
-    PadView(Context context, boolean snes, Runnable onMenu) {
+    PadView(Context context, int system, Runnable onMenu) {
         super(context);
-        this.snes = snes;
+        this.system = system;
         this.onMenu = onMenu;
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        if (snes) {
+        if (system == Game.NEO) {
+            // Neo Geo: A, B, C, D y atajos de varios botones (como en KOF Hub); COIN mete la moneda
+            btns = new Btn[]{
+                    new Btn("A", Core.B, 0xFFE53935, false),
+                    new Btn("B", Core.A, 0xFFFDD835, false),
+                    new Btn("C", Core.Y, 0xFF43A047, false),
+                    new Btn("D", Core.X, 0xFF1E88E5, false),
+                    new Btn("A+B", Core.B | Core.A, 0xFF8C6CA8, true),
+                    new Btn("C+D", Core.Y | Core.X, 0xFF8C6CA8, true),
+                    new Btn("A+B+C", Core.B | Core.A | Core.Y, 0xFF8C6CA8, true),
+                    new Btn("COIN", Core.SELECT, 0xFF9E9E9E, true),
+                    new Btn("START", Core.START, 0xFF9E9E9E, true),
+            };
+        } else if (system == Game.SNES) {
             btns = new Btn[]{
                     new Btn("A", Core.A, 0xFFE53935, false),
                     new Btn("B", Core.B, 0xFFFDD835, false),
@@ -122,7 +135,21 @@ final class PadView extends View {
         dx = 2.7f * u;
         dy = h - 2.9f * u;
         float cx = w - 3.0f * u, cy = h - 2.9f * u;
-        if (snes) {
+        if (system == Game.NEO) {
+            float s = 1.2f * u, r = .85f * u;
+            circle(find("C"), cx - s, cy - s * .95f, r);
+            circle(find("D"), cx + s, cy - s * .95f, r);
+            circle(find("A"), cx - s, cy + s * .75f, r);
+            circle(find("B"), cx + s, cy + s * .75f, r);
+            pill(find("A+B"), cx - 2.4f * u, cy - 3.3f * u, 2.0f * u, .5f * u);
+            pill(find("C+D"), cx, cy - 3.3f * u, 2.0f * u, .5f * u);
+            pill(find("A+B+C"), cx + 2.4f * u, cy - 3.3f * u, 2.4f * u, .5f * u);
+            pill(find("COIN"), w / 2f - 1.5f * u, h - .8f * u, 2.2f * u, .38f * u);
+            pill(find("START"), w / 2f + 1.5f * u, h - .8f * u, 2.2f * u, .38f * u);
+            circle(menu, w / 2f, .7f * u, .42f * u);
+            return;
+        }
+        if (system == Game.SNES) {
             float s = 1.25f * u, r = .8f * u;
             circle(find("X"), cx, cy - s, r);
             circle(find("B"), cx, cy + s, r);

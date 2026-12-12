@@ -12,6 +12,8 @@ env:
   # Nucleos libretro (codigo abierto) fijados a un commit para que la compilacion sea repetible
   SNES_COMMIT: a79dfe9047e7fec58808aefe48ad2bf499c7af11
   GBA_COMMIT: 3368846492beb2632d8d6b013582abb3b720689e
+  GPSP_COMMIT: 5819380c2ffb0900219d700a382ee68c464ebb99
+  FBNEO_COMMIT: 9dac1c731f12e7cd0626e63cca7714c30b10ebb8
   NDK_VERSION: 23.2.8568313
 
 jobs:
@@ -38,7 +40,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: core-out
-          key: cores-armv7-${{ env.SNES_COMMIT }}-${{ env.GBA_COMMIT }}-ndk23-v1
+          key: cores-armv7-${{ env.SNES_COMMIT }}-${{ env.GBA_COMMIT }}-ndk23-arm-v2
 
       - name: Compilar el nucleo de SNES (snes9x2005)
         if: steps.cores.outputs.cache-hit != 'true'
@@ -48,6 +50,8 @@ jobs:
           git init -q
           git fetch -q --depth 1 https://github.com/libretro/snes9x2005 "$SNES_COMMIT"
           git checkout -q FETCH_HEAD
+          # codigo ARM (no Thumb): mas rapido en el Cortex-A9
+          sed -i '/^LOCAL_MODULE[[:space:]]*:=/a LOCAL_ARM_MODE := arm' jni/Android.mk
           "$NDK/ndk-build" -j"$(nproc)" APP_ABI=armeabi-v7a APP_PLATFORM=android-17 \
             NDK_PROJECT_PATH="$PWD" APP_BUILD_SCRIPT="$PWD/jni/Android.mk" NDK_APPLICATION_MK="$PWD/jni/Application.mk"
           cp libs/armeabi-v7a/libretro.so "$GITHUB_WORKSPACE/core-out/libsnes9x.so"
@@ -61,10 +65,59 @@ jobs:
           git init -q
           git fetch -q --depth 1 https://github.com/libretro/vba-next "$GBA_COMMIT"
           git checkout -q FETCH_HEAD
+          sed -i '/^LOCAL_MODULE[[:space:]]*:=/a LOCAL_ARM_MODE := arm' libretro/jni/Android.mk
           "$NDK/ndk-build" -j"$(nproc)" APP_ABI=armeabi-v7a APP_PLATFORM=android-17 \
             NDK_PROJECT_PATH="$PWD" APP_BUILD_SCRIPT="$PWD/libretro/jni/Android.mk" NDK_APPLICATION_MK="$PWD/libretro/jni/Application.mk"
           cp libs/armeabi-v7a/libretro.so "$GITHUB_WORKSPACE/core-out/libvba.so"
           cp LICENSE "$GITHUB_WORKSPACE/core-out/VBA-LICENSE.txt"
+
+      - name: Cache de gpSP (GBA rápido)
+        id: gpsp
+        uses: actions/cache@v4
+        with:
+          path: core-gpsp
+          key: core-gpsp-armv7-${{ env.GPSP_COMMIT }}-ndk23-v1
+
+      - name: Compilar el núcleo de GBA rápido (gpSP, compilador dinámico ARM)
+        if: steps.gpsp.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/gpsp" core-gpsp && cd "$RUNNER_TEMP/gpsp"
+          git init -q
+          git fetch -q --depth 1 https://github.com/libretro/gpsp "$GPSP_COMMIT"
+          git checkout -q FETCH_HEAD
+          printf 'APP_ABI := armeabi-v7a\nAPP_PLATFORM := android-17\n' > my.mk
+          "$NDK/ndk-build" -j"$(nproc)" \
+            NDK_PROJECT_PATH="$PWD" APP_BUILD_SCRIPT="$PWD/jni/Android.mk" NDK_APPLICATION_MK="$PWD/my.mk"
+          cp libs/armeabi-v7a/libretro.so "$GITHUB_WORKSPACE/core-gpsp/libgpsp.so"
+          cp COPYING "$GITHUB_WORKSPACE/core-gpsp/GPSP-LICENSE.txt"
+
+      - name: Cache de FinalBurn Neo (Neo Geo)
+        id: fbneo
+        uses: actions/cache@v4
+        with:
+          path: core-fbneo
+          key: core-fbneo-neogeo-armv7-${{ env.FBNEO_COMMIT }}-ndk23-v1
+
+      - name: Compilar el núcleo de Neo Geo (FinalBurn Neo, sin NEON)
+        if: steps.fbneo.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/fbneo" core-fbneo && cd "$RUNNER_TEMP/fbneo"
+          git init -q
+          git fetch -q --depth 1 https://github.com/libretro/FBNeo "$FBNEO_COMMIT"
+          git checkout -q FETCH_HEAD
+          cd src/burner/libretro
+          make SUBSET=neogeo generate-files
+          sed -i 's#Makefile\.all#Makefile.neogeo#' jni/Android.mk
+          # el Galaxy Tab 3 Lite puede no traer NEON: se compila sin esas instrucciones
+          sed -i 's/HAVE_NEON               := 1/HAVE_NEON               := 0/; /LOCAL_ARM_NEON := true/d' jni/Android.mk
+          "$NDK/ndk-build" -j"$(nproc)" SUBSET=neogeo APP_ABI=armeabi-v7a APP_PLATFORM=android-17 \
+            NDK_PROJECT_PATH="$PWD" APP_BUILD_SCRIPT="$PWD/jni/Android.mk" NDK_APPLICATION_MK="$PWD/jni/Application.mk"
+          cp libs/armeabi-v7a/libretro.so "$GITHUB_WORKSPACE/core-fbneo/libfbneo.so"
+          cp ../../license.txt "$GITHUB_WORKSPACE/core-fbneo/FBNEO-LICENSE.txt"
 
       - name: Compilar el anfitrion nativo
         run: |
@@ -79,6 +132,10 @@ jobs:
           mkdir -p app/src/main/jniLibs/armeabi-v7a app/src/main/assets
           cp core-out/libsnes9x.so core-out/libvba.so app/src/main/jniLibs/armeabi-v7a/
           cp core-out/SNES9X-LICENSE.txt core-out/VBA-LICENSE.txt app/src/main/assets/
+          for f in core-gpsp/libgpsp.so core-fbneo/libfbneo.so; do
+            [ -f "$f" ] && cp "$f" app/src/main/jniLibs/armeabi-v7a/ || echo "::warning::falta $f"
+          done
+          cp core-gpsp/GPSP-LICENSE.txt core-fbneo/FBNEO-LICENSE.txt app/src/main/assets/ 2>/dev/null || true
           ls -la app/src/main/jniLibs/armeabi-v7a/
 
       - name: Recuperar la firma
@@ -107,7 +164,7 @@ jobs:
           "$BUILD_TOOLS/aapt" dump badging "$APK" | head -4
           "$BUILD_TOOLS/apksigner" verify "$APK"
           unzip -l "$APK" | grep -E 'lib/armeabi-v7a/'
-          test "$(unzip -l "$APK" | grep -cE 'lib/armeabi-v7a/lib(retrohost|snes9x|vba).so')" = 3
+          test "$(unzip -l "$APK" | grep -cE 'lib/armeabi-v7a/lib(retrohost|snes9x|vba|gpsp|fbneo).so')" = 5
           cp "$APK" RetroHub.apk
 
       - name: Preparar el changelog (mensaje del commit sin las lineas de atribucion interna)
@@ -124,11 +181,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: retrohub-${{ github.run_number }}
-          name: Retro Hub 1.1.0 (build ${{ github.run_number }})
+          name: Retro Hub 1.2.0 (build ${{ github.run_number }})
           body: |
             Descarga RetroHub.apk e instalalo en la tablet (Android 4.2 o superior, ARMv7).
-            No incluye juegos: pon tus propios archivos .smc/.sfc (SNES) y .gba (GBA).
-            Nucleos: snes9x2005 y vba-next (proyecto libretro).
+            No incluye juegos: pon tus propios archivos .smc/.sfc (SNES), .gba (GBA) y .zip de Neo Geo (con neogeo.zip).
+            Nucleos: snes9x2005, gpSP, vba-next y FinalBurn Neo (libretro).
 
             ${{ steps.changelog.outputs.message }}
           files: RetroHub.apk

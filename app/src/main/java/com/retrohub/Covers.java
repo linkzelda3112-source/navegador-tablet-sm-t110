@@ -224,16 +224,22 @@ final class Covers {
     private boolean fetch(Game g) {
         try {
             String sys = g.system == Game.SNES ? "Nintendo - Super Nintendo Entertainment System"
-                    : "Nintendo - Game Boy Advance";
+                    : g.system == Game.NEO ? "FBNeo - Arcade Games" : "Nintendo - Game Boy Advance";
             String name = g.rawName.replaceAll("[&*/:`<>?\\\\|\"]", "_");
-            String path = enc(sys) + "/Named_Boxarts/" + enc(name) + ".png";
-            byte[] data = download("http://thumbnails.libretro.com/" + path, 0);
-            if (data == null) data = download("https://thumbnails.libretro.com/" + path, 0);
-            if (data == null) return false;
-            Bitmap b = decodeBytes(data);
-            if (b == null) return false;
-            save(g, b);
-            return true;
+            String[] kinds = g.system == Game.NEO
+                    ? new String[]{"Named_Boxarts", "Named_Titles", "Named_Snaps"}
+                    : new String[]{"Named_Boxarts"};
+            for (String kind : kinds) {
+                String path = enc(sys) + "/" + kind + "/" + enc(name) + ".png";
+                byte[] data = download("http://thumbnails.libretro.com/" + path, 0);
+                if (data == null) data = download("https://thumbnails.libretro.com/" + path, 0);
+                if (data == null) continue;
+                Bitmap b = decodeBytes(data);
+                if (b == null) continue;
+                save(g, b);
+                return true;
+            }
+            return false;
         } catch (Throwable t) {
             return false;
         }
@@ -280,7 +286,7 @@ final class Covers {
         Bitmap b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        int hue = (g.system == Game.SNES ? 250 : 215) + Math.abs(g.title.hashCode()) % 70;
+        int hue = (g.system == Game.SNES ? 250 : g.system == Game.NEO ? 350 : 215) + Math.abs(g.title.hashCode()) % 70;
         float[] top = {hue % 360, .50f, .62f};
         float[] bot = {hue % 360, .70f, .20f};
         p.setShader(new LinearGradient(0, 0, 0, H, Color.HSVToColor(top), Color.HSVToColor(bot),

@@ -14,6 +14,8 @@ import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -24,6 +26,9 @@ final class Library {
 
     private final Context ctx;
     private final Prefs prefs;
+    // zips de Neo Geo encontrados por nombre (para buscar el original de un clon) y la BIOS
+    private final Map<String, File> neoZips = new LinkedHashMap<String, File>();
+    private File neoBios;
 
     Library(Context c) {
         ctx = c.getApplicationContext();
@@ -61,6 +66,8 @@ final class Library {
 
     List<Game> scan() {
         Map<String, Game> found = new LinkedHashMap<String, Game>();
+        neoZips.clear();
+        neoBios = null;
         List<File> roots = new ArrayList<File>();
         roots.add(romsDir());
         roots.add(Environment.getExternalStorageDirectory());
@@ -101,8 +108,14 @@ final class Library {
                 int sys = systemOf(name);
                 if (sys >= 0) {
                     out.put(key, new Game(new File(key), sys, null));
-                } else if (ext(name).equals("zip") && f.length() < 80L * 1024 * 1024) {
-                    Game g = fromZip(new File(key));
+                } else if (ext(name).equals("zip") && f.length() < 250L * 1024 * 1024) {
+                    File zf = new File(key);
+                    String base = NeoDb.base(name);
+                    if (base.equals("neogeo")) {
+                        if (neoBios == null) neoBios = zf;
+                        continue;
+                    }
+                    Game g = fromZip(zf);
                     if (g != null) out.put(key, g);
                 }
             } catch (Exception ignored) {
@@ -113,13 +126,29 @@ final class Library {
     private Game fromZip(File f) {
         ZipFile z = null;
         try {
+            NeoDb db = NeoDb.get(ctx);
+            NeoDb.Entry named = db.byName(f.getName());
+            if (named != null) {
+                String b = NeoDb.base(f.getName());
+                if (!neoZips.containsKey(b)) neoZips.put(b, f);
+                return new Game(f, named);
+            }
             z = new ZipFile(f);
+            Set<Long> crcs = new HashSet<Long>();
             Enumeration<? extends ZipEntry> en = z.entries();
             while (en.hasMoreElements()) {
                 ZipEntry e = en.nextElement();
                 if (e.isDirectory()) continue;
                 int sys = systemOf(e.getName());
                 if (sys >= 0) return new Game(f, sys, e.getName());
+                long c = e.getCrc();
+                if (c > 0) crcs.add(c);
+            }
+            // un zip de Neo Geo con otro nombre: se reconoce por lo que trae adentro
+            NeoDb.Entry e = db.byCrc(crcs);
+            if (e != null) {
+                neoZips.put(NeoDb.base(f.getName()), f);
+                return new Game(f, e);
             }
         } catch (Exception ignored) {
         } finally {
@@ -133,6 +162,7 @@ final class Library {
 
     /** El archivo ROM listo para el nucleo; si viene en .zip se saca a la memoria interna. */
     File romFile(Game g) throws Exception {
+        if (g.system == Game.NEO) return prepareNeo(g);
         if (!g.zip()) return g.file;
         File dir = new File(ctx.getFilesDir(), "zipcache");
         dir.mkdirs();
@@ -147,6 +177,50 @@ final class Library {
             z.close();
         }
         return out;
+    }
+
+    /** Carpeta de sistema del nucleo de Neo Geo, donde van la BIOS y el original de los clones. */
+    File neoSystemDir() {
+        File d = new File(new File(ctx.getFilesDir(), "system"), "fbneo");
+        d.mkdirs();
+        return d;
+    }
+
+    /**
+     * Neo Geo necesita neogeo.zip (BIOS) y, si el juego es un clon, el zip del original.
+     * Se copian a la carpeta del nucleo; el juego se carga directo del zip.
+     */
+    private File prepareNeo(Game g) throws Exception {
+        File sys = neoSystemDir();
+        File bios = new File(sys, "neogeo.zip");
+        if (neoBios == null || !neoBios.exists()) {
+            // el escaneo no corrio en este proceso: buscar al lado del juego
+            File near = new File(g.file.getParentFile(), "neogeo.zip");
+            if (near.exists()) neoBios = near;
+        }
+        if (neoBios != null && neoBios.exists()
+                && (!bios.exists() || bios.length() != neoBios.length())) {
+            copy(new java.io.FileInputStream(neoBios), bios);
+        }
+        if (!bios.exists()) throw new Exception("Falta neogeo.zip (la BIOS de Neo Geo). Ponla en la misma carpeta que los juegos.");
+        NeoDb.Entry e = NeoDb.get(ctx).games.get(g.neoId);
+        if (e != null && e.parent.length() > 0) {
+            File par = neoZips.get(e.parent);
+            if (par == null) {
+                File near = new File(g.file.getParentFile(), e.parent + ".zip");
+                if (near.exists()) par = near;
+            }
+            File dst = new File(sys, e.parent + ".zip");
+            if (par != null && (!dst.exists() || dst.length() != par.length())) {
+                copy(new java.io.FileInputStream(par), dst);
+            }
+            if (!dst.exists() && (par == null || !par.exists())) {
+                // tambien vale si esta junto al juego: el nucleo lo busca en esa carpeta
+                if (!new File(g.file.getParentFile(), e.parent + ".zip").exists())
+                    throw new Exception("Falta " + e.parent + ".zip (el juego original del que depende este)");
+            }
+        }
+        return g.file;
     }
 
     /** Copia un juego elegido con el selector de archivos a la carpeta propia de la app. */

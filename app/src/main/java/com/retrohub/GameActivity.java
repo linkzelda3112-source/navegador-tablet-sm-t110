@@ -52,8 +52,9 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private volatile float volume = 1f;
     private volatile int keys, axes;
 
-    private String rom, title, id;
+    private String rom, title, id, coreLib;
     private int system;
+    private volatile long cfg;                    // ultima disposicion de la pantalla aplicada
     private final Paint paint = new Paint();
 
     @Override
@@ -66,6 +67,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         title = getIntent().getStringExtra("title");
         id = getIntent().getStringExtra("id");
         system = getIntent().getIntExtra("system", Game.SNES);
+        coreLib = getIntent().getStringExtra("core");
         settings = new Settings(this);
 
         root = new FrameLayout(this);
@@ -105,7 +107,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     private PadView newPad() {
-        return new PadView(this, system == Game.SNES, new Runnable() {
+        return new PadView(this, system, new Runnable() {
             @Override
             public void run() {
                 showMenu();
@@ -116,6 +118,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private void applySettings() {
         screenMode = settings.screen();
         smooth = settings.smooth();
+        cfg = 0;
         volume = settings.volume() / 4f;
         pad.apply(settings);
     }
@@ -169,10 +172,23 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     private void emulate() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
-        String core = getApplicationInfo().nativeLibraryDir + "/"
-                + (system == Game.SNES ? "libsnes9x.so" : "libvba.so");
+        String lib = coreLib != null ? coreLib
+                : (system == Game.SNES ? "libsnes9x.so" : system == Game.NEO ? "libfbneo.so" : "libvba.so");
+        String dirLib = getApplicationInfo().nativeLibraryDir + "/";
         File saves = dir("saves");
-        if (!Core.load(core, rom, dir("system").getPath(), saves.getPath())) {
+        dir("saves/fbneo");
+        boolean skip = settings.frameskip();
+        // opciones del nucleo (se leen cuando el nucleo las pide al cargar)
+        Core.option("gpsp_frameskip", skip ? "auto" : "disabled");
+        Core.option("fbneo-neogeo-mode", "DIPSWITCH");
+        Core.option("fbneo-samplerate", "44100");
+        Core.option("fbneo-frameskip-type", skip ? "Auto" : "disabled");
+        boolean ok = Core.load(dirLib + lib, rom, dir("system").getPath(), saves.getPath());
+        if (!ok && lib.equals("libgpsp.so")) {
+            Core.unload();
+            ok = Core.load(dirLib + "libvba.so", rom, dir("system").getPath(), saves.getPath());
+        }
+        if (!ok) {
             String log = Core.log();
             fail("El núcleo no pudo abrir este archivo.\n\n" + (log == null ? "" : log));
             return;
@@ -193,6 +209,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 AudioFormat.ENCODING_PCM_16BIT, bufBytes, AudioTrack.MODE_STREAM);
         track.play();
 
+        final int bufFrames = bufBytes / 4;
+        long written = 0, base = track.getPlaybackHeadPosition();
         short[] audio = new short[16384];
         Bitmap bitmap = null;
         RectF dst = new RectF();
@@ -222,6 +240,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     idle = true;
                     track.pause();
                     track.flush();
+                    written = 0;
                     Core.saveRam(ram);            // por si se cierra la app estando en pausa
                 }
                 try {
@@ -235,8 +254,16 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             if (idle) {
                 idle = false;
                 track.play();
+                base = track.getPlaybackHeadPosition();
+                written = 0;
                 next = System.nanoTime();
             }
+
+            // estado del buffer de audio: el nucleo se salta cuadros si va por debajo
+            long filled = written - (track.getPlaybackHeadPosition() - base);
+            if (filled < 0) filled = 0;
+            if (filled > bufFrames) filled = bufFrames;
+            Core.buffer((int) (filled * 100 / bufFrames), filled < bufFrames / 4);
 
             int n = Core.run(pad.read() | keys | axes, audio);
             if (applied != volume) {
@@ -255,7 +282,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             }
 
             // el sonido marca el ritmo; el reloj evita ir acelerado si el audio no bloquea
-            if (n > 0) track.write(audio, 0, n);
+            if (n > 0) {
+                track.write(audio, 0, n);
+                written += n / 2;
+            }
             next += frameNs;
             long wait = next - System.nanoTime();
             if (wait > 25000000L) {
@@ -291,6 +321,20 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             float cw = canvas.getWidth(), ch = canvas.getHeight();
             float w = cw, h = ch;
             int mode = screenMode;
+            boolean gpu = smooth;
+            long key = ((long) bitmap.getWidth() << 44) | ((long) bitmap.getHeight() << 28)
+                    | ((long) (Core.aspect() * 1000) << 8) | (mode << 2) | (gpu ? 1 : 0) | 2;
+            if (key != cfg) {
+                cfg = key;
+                layoutScreen(bitmap.getWidth(), bitmap.getHeight(), Core.aspect(), mode, gpu);
+            }
+            if (gpu) {
+                // la GPU escala la imagen: aqui solo se copia el cuadro tal cual
+                dst.set(0, 0, cw, ch);
+                paint.setFilterBitmap(false);
+                canvas.drawBitmap(bitmap, null, dst, paint);
+                return;
+            }
             if (mode != 1) {
                 float aspect = Core.aspect();
                 if (cw / ch > aspect) w = ch * aspect; else h = cw / aspect;
@@ -313,6 +357,39 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 }
             }
         }
+    }
+
+    /** Con escalado por GPU la superficie mide lo que el juego, y la pantalla la estira al tamano final. */
+    private void layoutScreen(final int w, final int h, final float aspect, final int mode, final boolean gpu) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                int rw = root.getWidth(), rh = root.getHeight();
+                if (rw == 0 || rh == 0) {
+                    cfg = 0;
+                    return;
+                }
+                FrameLayout.LayoutParams lp;
+                if (!gpu) {
+                    screen.getHolder().setSizeFromLayout();
+                    lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT);
+                } else {
+                    float fw = rw, fh = rh;
+                    if (mode != 1) {
+                        if ((float) rw / rh > aspect) fw = rh * aspect; else fh = rw / aspect;
+                    }
+                    if (mode == 2) {
+                        int k = Math.max(1, (int) Math.min((float) rw / w, (float) rh / h));
+                        fw = w * k;
+                        fh = h * k;
+                    }
+                    screen.getHolder().setFixedSize(w, h);
+                    lp = new FrameLayout.LayoutParams((int) fw, (int) fh, Gravity.CENTER);
+                }
+                screen.setLayoutParams(lp);
+            }
+        });
     }
 
     // ---------- menu ----------
@@ -349,7 +426,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 "CARGAR PARTIDA…",
                 "REINICIAR JUEGO",
                 "PANTALLA: " + Settings.SCREEN[settings.screen()],
-                "SUAVIZADO: " + (settings.smooth() ? "SÍ" : "NO"),
+                "ESCALADO POR GPU: " + (settings.smooth() ? "SÍ" : "NO"),
                 "VOLUMEN: " + Settings.VOLUME[settings.volume()],
                 "BOTONES: " + Settings.SIZE[settings.size()],
                 "SALIR AL MENÚ",
@@ -482,6 +559,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         title = i.getStringExtra("title");
         id = nid;
         system = i.getIntExtra("system", Game.SNES);
+        coreLib = i.getStringExtra("core");
+        cfg = 0;
         keys = 0;
         axes = 0;
         saveSlot = 0;

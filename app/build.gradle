@@ -15,7 +15,7 @@ android {
         // En CI el versionCode es el numero de compilacion (el mismo de la etiqueta retrohub-N del
         // release), asi la app sabe si hay una version mas nueva que la instalada.
         versionCode (project.hasProperty('buildNumber') ? project.property('buildNumber').toInteger() : 1)
-        versionName "1.1.0"
+        versionName "1.2.0"
         ndk {
             abiFilters 'armeabi-v7a'
         }

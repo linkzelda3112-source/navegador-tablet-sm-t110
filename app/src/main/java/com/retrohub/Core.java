@@ -16,6 +16,8 @@ final class Core {
     static native void unload();
     static native void reset();
     static native String log();
+    static native void option(String key, String value);
+    static native void buffer(int occupancy, boolean underrun);
     static native boolean saveState(String path);
     static native boolean loadState(String path);
     static native boolean saveRam(String path);

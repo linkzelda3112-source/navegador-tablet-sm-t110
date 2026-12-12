@@ -48,6 +48,15 @@ static void *rom_buf;
 static uint32_t lut[65536];
 static int lut_fmt = -1;
 
+/* Opciones del nucleo que pone la app (por ejemplo el salto de cuadros) */
+static struct { char key[48]; char val[48]; } vars[24];
+static int nvars;
+
+/* Aviso de "cuanto audio hay guardado" que algunos nucleos usan para saltar cuadros solos */
+static retro_audio_buffer_status_callback_t abuf_cb;
+static unsigned buf_occupancy = 50;
+static int buf_underrun;
+
 static void log_add(const char *s)
 {
     size_t have = strlen(logbuf), add = strlen(s);
@@ -94,9 +103,23 @@ static bool environment(unsigned cmd, void *data)
     case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
         av = *(const struct retro_system_av_info *)data;
         return true;
-    case RETRO_ENVIRONMENT_GET_VARIABLE:
-        ((struct retro_variable *)data)->value = NULL;
+    case RETRO_ENVIRONMENT_GET_VARIABLE: {
+        struct retro_variable *v = data;
+        int i;
+        for (i = 0; i < nvars; i++) {
+            if (!strcmp(v->key, vars[i].key)) {
+                v->value = vars[i].val;
+                return true;
+            }
+        }
+        v->value = NULL;
         return false;                       /* opciones por defecto del nucleo */
+    }
+    case RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK: {
+        const struct retro_audio_buffer_status_callback *b = data;
+        abuf_cb = b ? b->callback : NULL;
+        return true;
+    }
     case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
         *(bool *)data = false;
         return true;
@@ -242,10 +265,33 @@ void host_run(unsigned p)
     if (!loaded) return;
     pad = p;
     audio_frames = 0;
+    if (abuf_cb) abuf_cb(true, buf_occupancy, buf_underrun != 0);
     core.run();
 }
 
 void host_reset(void) { if (loaded) core.reset(); }
+
+void host_set_option(const char *key, const char *value)
+{
+    int i;
+    for (i = 0; i < nvars; i++) {
+        if (!strcmp(vars[i].key, key)) {
+            snprintf(vars[i].val, sizeof(vars[i].val), "%s", value);
+            return;
+        }
+    }
+    if (nvars < 24) {
+        snprintf(vars[nvars].key, sizeof(vars[nvars].key), "%s", key);
+        snprintf(vars[nvars].val, sizeof(vars[nvars].val), "%s", value);
+        nvars++;
+    }
+}
+
+void host_set_buffer(unsigned occupancy, int underrun)
+{
+    buf_occupancy = occupancy > 100 ? 100 : occupancy;
+    buf_underrun = underrun;
+}
 
 void host_unload(void)
 {
@@ -256,6 +302,7 @@ void host_unload(void)
     }
     free(rom_buf);
     rom_buf = NULL;
+    abuf_cb = NULL;
 }
 
 const uint32_t *host_frame(unsigned *w, unsigned *h)
