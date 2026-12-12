@@ -1,0 +1,35 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.libropdf'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.libropdf"
+        // minSdk 17 = Android 4.2, la versión exacta de la Galaxy Tab 3 Lite SM-T110.
+        minSdk 17
+        targetSdk 19
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    // Solo el motor PDFium (el de Chrome) para dibujar las páginas a bitmap: el efecto de libro,
+    // la estantería y el pasar de hoja están hechos a mano en este proyecto. Está en Maven Central
+    // (no depende de JitPack, que fue lo que falló en el Lector PDF anterior) y soporta Android 4.x.
+    implementation 'com.github.barteksc:pdfium-android:1.9.0'
+}
