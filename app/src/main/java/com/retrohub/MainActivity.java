@@ -2,8 +2,12 @@ package com.retrohub;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.ProgressDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.drawable.GradientDrawable;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
@@ -14,7 +18,6 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -25,6 +28,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Locale;
 import java.util.List;
 
 /** El launcher: una fila de caratulas para elegir juego, como una consola. */
@@ -44,19 +48,22 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
     private Carousel carousel;
     private TextView subtitle, filterLabel, nameLabel, countLabel, empty;
     private Game coverTarget;
+    private TextView updateBanner;
+    private Updater.Info update;
+    private boolean updateAsked;
+    private static long lastCheck;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-        getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,
-                WindowManager.LayoutParams.FLAG_FULLSCREEN);
         settings = new Settings(this);
         lib = new Library(this);
         covers = new Covers(this, settings);
         covers.setListener(this);
         buildUi();
         rescan(null);
+        checkUpdate(false);
     }
 
     private void buildUi() {
@@ -109,6 +116,29 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
         head.addView(filterLabel);
         col.addView(head, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        updateBanner = new TextView(this);
+        updateBanner.setTextColor(0xFF2B1B00);
+        updateBanner.setTextSize(16);
+        updateBanner.setTypeface(Ui.BOLD);
+        updateBanner.setGravity(Gravity.CENTER);
+        updateBanner.setPadding(Ui.dpi(this, 18), Ui.dpi(this, 8), Ui.dpi(this, 18), Ui.dpi(this, 8));
+        GradientDrawable pill = new GradientDrawable();
+        pill.setColor(0xFFFFCB2E);
+        pill.setCornerRadius(Ui.dp(this, 20));
+        updateBanner.setBackgroundDrawable(pill);
+        updateBanner.setVisibility(View.GONE);
+        updateBanner.setClickable(true);
+        updateBanner.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showUpdateDialog();
+            }
+        });
+        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ulp.gravity = Gravity.CENTER_HORIZONTAL;
+        col.addView(updateBanner, ulp);
 
         // ---- carrusel ----
         FrameLayout mid = new FrameLayout(this);
@@ -525,6 +555,10 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
                 "VIBRACIÓN: " + (settings.vibrate() ? "SÍ" : "NO"),
                 "CARÁTULAS DE INTERNET: " + (settings.onlineCovers() ? "SÍ" : "NO"),
                 "BUSCAR JUEGOS DE NUEVO",
+                "BUSCAR ACTUALIZACIÓN  (versión " + Updater.installedName(this) + ", compilación "
+                        + Updater.installedBuild(this) + ")",
+                "ABRIR OTRA APP…",
+                "QUITAR ESTE LAUNCHER (AJUSTES DE LA APP)",
         };
         new AlertDialog.Builder(this)
                 .setTitle("Ajustes")
@@ -538,9 +572,19 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
                             case 3: settings.cycleSize(); break;
                             case 4: settings.toggleVibrate(); break;
                             case 5: settings.toggleOnline(); break;
-                            default:
+                            case 6: {
                                 Game g = current();
                                 rescan(g == null ? null : g.id);
+                                return;
+                            }
+                            case 7:
+                                checkUpdate(true);
+                                return;
+                            case 8:
+                                openApps();
+                                return;
+                            default:
+                                openAppSettings();
                                 return;
                         }
                         showSettings();
@@ -548,6 +592,172 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
                 })
                 .setNegativeButton("CERRAR", null)
                 .show();
+    }
+
+    // ---------- como launcher: abrir otras apps y salir de el ----------
+
+    /** Lista de apps del tablet, para no quedarse sin poder abrir el navegador, los ajustes, etc. */
+    private void openApps() {
+        final PackageManager pm = getPackageManager();
+        Intent main = new Intent(Intent.ACTION_MAIN);
+        main.addCategory(Intent.CATEGORY_LAUNCHER);
+        final List<ResolveInfo> apps = pm.queryIntentActivities(main, 0);
+        final List<ResolveInfo> list = new ArrayList<ResolveInfo>();
+        for (ResolveInfo r : apps) {
+            if (!r.activityInfo.packageName.equals(getPackageName())) list.add(r);
+        }
+        Collections.sort(list, new Comparator<ResolveInfo>() {
+            @Override
+            public int compare(ResolveInfo a, ResolveInfo b) {
+                return String.valueOf(a.loadLabel(pm)).compareToIgnoreCase(String.valueOf(b.loadLabel(pm)));
+            }
+        });
+        String[] names = new String[list.size()];
+        for (int i = 0; i < names.length; i++) names[i] = String.valueOf(list.get(i).loadLabel(pm));
+        new AlertDialog.Builder(this)
+                .setTitle("Abrir app")
+                .setItems(names, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        ResolveInfo r = list.get(which);
+                        Intent i = new Intent(Intent.ACTION_MAIN);
+                        i.addCategory(Intent.CATEGORY_LAUNCHER);
+                        i.setClassName(r.activityInfo.packageName, r.activityInfo.name);
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        try {
+                            startActivity(i);
+                        } catch (Exception e) {
+                            Toast.makeText(MainActivity.this, "No se pudo abrir esa app.", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                })
+                .setNegativeButton("CERRAR", null)
+                .show();
+    }
+
+    /** Aqui Android deja "Borrar valores predeterminados" para volver al launcher original. */
+    private void openAppSettings() {
+        new AlertDialog.Builder(this)
+                .setTitle("Volver al launcher original")
+                .setMessage("Se abrirá la pantalla de esta app. Toca «Borrar valores predeterminados» "
+                        + "(o «Clear defaults») y la próxima vez que pulses Inicio Android te preguntará "
+                        + "qué launcher usar.")
+                .setPositiveButton("ABRIR", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        try {
+                            Intent i = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:" + getPackageName()));
+                            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(i);
+                        } catch (Exception e) {
+                            Toast.makeText(MainActivity.this,
+                                    "Abre Ajustes > Aplicaciones > Retro Hub.", Toast.LENGTH_LONG).show();
+                        }
+                    }
+                })
+                .setNegativeButton("CANCELAR", null)
+                .show();
+    }
+
+    // ---------- actualizaciones ----------
+
+    private void checkUpdate(final boolean manual) {
+        lastCheck = System.currentTimeMillis();
+        if (manual) Toast.makeText(this, "Buscando actualización…", Toast.LENGTH_SHORT).show();
+        Updater.check(this, new Updater.Callback() {
+            @Override
+            public void result(Updater.Info newer, String error) {
+                if (isFinishing()) return;
+                if (newer != null) {
+                    update = newer;
+                    updateBanner.setText("NUEVA VERSIÓN DISPONIBLE  ·  TOCA PARA ACTUALIZAR");
+                    updateBanner.setVisibility(View.VISIBLE);
+                    if (manual || !updateAsked) {
+                        updateAsked = true;
+                        showUpdateDialog();
+                    }
+                } else if (error != null) {
+                    if (manual) showUpdateError("No pude consultar las actualizaciones.\n\n" + error);
+                } else {
+                    update = null;
+                    updateBanner.setVisibility(View.GONE);
+                    if (manual) Toast.makeText(MainActivity.this, "Ya tienes la última versión.", Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+    }
+
+    private void showUpdateError(String text) {
+        new AlertDialog.Builder(this)
+                .setTitle("Actualización")
+                .setMessage(text + "\n\nTambién puedes bajarla desde el navegador.")
+                .setPositiveButton("ABRIR PÁGINA", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Updater.PAGE))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                        } catch (Exception ignored) {
+                        }
+                    }
+                })
+                .setNegativeButton("CERRAR", null)
+                .show();
+    }
+
+    private void showUpdateDialog() {
+        final Updater.Info u = update;
+        if (u == null) return;
+        String notes = u.notes == null ? "" : u.notes.replace("\r", "").trim();
+        if (notes.length() > 700) notes = notes.substring(0, 700) + "…";
+        String size = u.size > 0 ? String.format(Locale.US, "%.1f MB", u.size / 1048576.0) : "";
+        new AlertDialog.Builder(this)
+                .setTitle("Nueva versión: " + u.name)
+                .setMessage((size.length() > 0 ? "Descarga de " + size + ".\n\n" : "") + notes
+                        + "\n\nTus juegos, partidas y carátulas se conservan.")
+                .setPositiveButton("ACTUALIZAR", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        downloadUpdate(u);
+                    }
+                })
+                .setNegativeButton("DESPUÉS", null)
+                .show();
+    }
+
+    private void downloadUpdate(final Updater.Info u) {
+        final ProgressDialog pd = new ProgressDialog(this);
+        pd.setTitle("Descargando actualización");
+        pd.setMessage("No cierres la app…");
+        pd.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
+        pd.setMax(100);
+        pd.setCancelable(false);
+        pd.show();
+        Updater.download(this, u, new Updater.Progress() {
+            @Override
+            public void percent(int p) {
+                pd.setProgress(p);
+            }
+        }, new Updater.Done() {
+            @Override
+            public void done(File apk, String error) {
+                try {
+                    pd.dismiss();
+                } catch (Exception ignored) {
+                }
+                if (apk == null) {
+                    showUpdateError("No se pudo descargar la actualización.\n\n" + error);
+                    return;
+                }
+                try {
+                    Updater.install(MainActivity.this, apk);
+                } catch (Exception e) {
+                    showUpdateError("No se pudo abrir el instalador.\nActiva «Orígenes desconocidos» en "
+                            + "Ajustes > Seguridad y vuelve a intentar.");
+                }
+            }
+        });
     }
 
     // ---------- mando fisico ----------
@@ -586,9 +796,15 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
         }
     }
 
+    /** Como launcher, Atras no debe cerrar la pantalla de inicio. */
+    @Override
+    public void onBackPressed() {
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        if (System.currentTimeMillis() - lastCheck > 3L * 3600 * 1000) checkUpdate(false);
         // al volver de un juego, el ultimo que jugaste sube al principio
         if (!all.isEmpty()) {
             Game g = current();

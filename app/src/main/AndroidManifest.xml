@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <!-- Solo para buscar caratulas en internet (opcional, se puede apagar en Ajustes) -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Para guardar la actualizacion descargada (Android 4.2 y 4.3); desde 4.4 no hace falta -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="18" />
 
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
@@ -18,11 +20,19 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
+            android:stateNotNeeded="true"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Asi Android lo ofrece como pantalla de inicio (launcher) en lugar del original -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 
@@ -31,6 +41,7 @@
             android:name=".GameActivity"
             android:exported="false"
             android:process=":game"
+            android:taskAffinity="com.retrohub.game"
             android:screenOrientation="sensorLandscape"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation" />

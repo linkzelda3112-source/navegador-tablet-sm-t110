@@ -3,6 +3,7 @@ package com.retrohub;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -37,6 +38,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private SurfaceView screen;
     private PadView pad;
     private TextView status;
+    private FrameLayout root;
+    private AlertDialog shown;
     private Settings settings;
     private Thread thread;
 
@@ -65,7 +68,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         system = getIntent().getIntExtra("system", Game.SNES);
         settings = new Settings(this);
 
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         screen = new SurfaceView(this);
         screen.getHolder().addCallback(this);
@@ -76,12 +79,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 return false;
             }
         });
-        pad = new PadView(this, system == Game.SNES, new Runnable() {
-            @Override
-            public void run() {
-                showMenu();
-            }
-        });
+        pad = newPad();
         root.addView(screen, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(pad, new FrameLayout.LayoutParams(
@@ -104,6 +102,15 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             }
         }, "emulador");
         thread.start();
+    }
+
+    private PadView newPad() {
+        return new PadView(this, system == Game.SNES, new Runnable() {
+            @Override
+            public void run() {
+                showMenu();
+            }
+        });
     }
 
     private void applySettings() {
@@ -314,6 +321,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         dialogs++;
         pad.release();
         AlertDialog d = b.create();
+        shown = d;
         d.setOnDismissListener(new DialogInterface.OnDismissListener() {
             @Override
             public void onDismiss(DialogInterface x) {
@@ -448,6 +456,53 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     // ---------- ciclo de vida ----------
+
+    /**
+     * Si con el launcher (Inicio) eliges otro juego mientras este sigue en segundo plano, se cambia
+     * de juego aqui mismo: se detiene el actual (guardando su partida del cartucho) y arranca el nuevo.
+     */
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        String nid = i.getStringExtra("id");
+        if (nid == null || nid.equals(id)) return;
+        setIntent(i);
+        if (shown != null) {
+            try {
+                shown.dismiss();
+            } catch (Exception ignored) {
+            }
+        }
+        running = false;
+        try {
+            thread.join(4000);
+        } catch (InterruptedException ignored) {
+        }
+        rom = i.getStringExtra("rom");
+        title = i.getStringExtra("title");
+        id = nid;
+        system = i.getIntExtra("system", Game.SNES);
+        keys = 0;
+        axes = 0;
+        saveSlot = 0;
+        loadSlot = 0;
+        resetReq = false;
+        root.removeView(pad);
+        pad = newPad();
+        root.addView(pad, 1, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        applySettings();
+        status.setText("Cargando " + title + "…");
+        status.setVisibility(View.VISIBLE);
+        running = true;
+        thread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                emulate();
+            }
+        }, "emulador");
+        thread.start();
+    }
 
     @Override
     public void surfaceCreated(SurfaceHolder h) {

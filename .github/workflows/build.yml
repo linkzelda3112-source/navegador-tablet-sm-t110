@@ -97,7 +97,7 @@ jobs:
       - name: Compilar APK de depuración
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleDebug --no-daemon --stacktrace -PbuildNumber=${{ github.run_number }}
 
       - name: Verificar el APK
         run: |
@@ -124,7 +124,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: retrohub-${{ github.run_number }}
-          name: Retro Hub 1.0.0 (build ${{ github.run_number }})
+          name: Retro Hub 1.1.0 (build ${{ github.run_number }})
           body: |
             Descarga RetroHub.apk e instalalo en la tablet (Android 4.2 o superior, ARMv7).
             No incluye juegos: pon tus propios archivos .smc/.sfc (SNES) y .gba (GBA).
