@@ -76,7 +76,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: core-gpsp
-          key: core-gpsp-armv7-${{ env.GPSP_COMMIT }}-ndk23-v1
+          key: core-gpsp-armv7-${{ env.GPSP_COMMIT }}-ndk23-v2
 
       - name: Compilar el núcleo de GBA rápido (gpSP, compilador dinámico ARM)
         if: steps.gpsp.outputs.cache-hit != 'true'
@@ -98,7 +98,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: core-fbneo
-          key: core-fbneo-neogeo-armv7-${{ env.FBNEO_COMMIT }}-ndk23-v1
+          key: core-fbneo-neogeo-armv7-${{ env.FBNEO_COMMIT }}-ndk23-v2
 
       - name: Compilar el núcleo de Neo Geo (FinalBurn Neo, sin NEON, Android 4.2)
         if: steps.fbneo.outputs.cache-hit != 'true'
