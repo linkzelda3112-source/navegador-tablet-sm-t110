@@ -1,0 +1,494 @@
+package com.retrohub;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTrack;
+import android.os.Bundle;
+import android.os.Process;
+import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.text.DateFormat;
+import java.util.Date;
+
+/** Corre en su propio proceso (:game) para que el nucleo arranque limpio en cada juego. */
+public class GameActivity extends Activity implements SurfaceHolder.Callback {
+
+    private SurfaceView screen;
+    private PadView pad;
+    private TextView status;
+    private Settings settings;
+    private Thread thread;
+
+    private volatile boolean running = true, resumed, surfaceReady, destroyed;
+    private volatile int dialogs;                 // dialogos abiertos: el juego se pausa
+    private volatile int saveSlot, loadSlot;
+    private volatile boolean resetReq;
+    private volatile boolean smooth;
+    private volatile int screenMode;
+    private volatile float volume = 1f;
+    private volatile int keys, axes;
+
+    private String rom, title, id;
+    private int system;
+    private final Paint paint = new Paint();
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                | WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        rom = getIntent().getStringExtra("rom");
+        title = getIntent().getStringExtra("title");
+        id = getIntent().getStringExtra("id");
+        system = getIntent().getIntExtra("system", Game.SNES);
+        settings = new Settings(this);
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        screen = new SurfaceView(this);
+        screen.getHolder().addCallback(this);
+        screen.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent e) {
+                if (e.getAction() == MotionEvent.ACTION_DOWN) pad.setVisibility(View.VISIBLE);
+                return false;
+            }
+        });
+        pad = new PadView(this, system == Game.SNES, new Runnable() {
+            @Override
+            public void run() {
+                showMenu();
+            }
+        });
+        root.addView(screen, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(pad, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        status = new TextView(this);
+        status.setText("Cargando " + title + "…");
+        status.setTextColor(Color.WHITE);
+        status.setTextSize(20);
+        status.setGravity(Gravity.CENTER);
+        root.addView(status, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        setContentView(root);
+        applySettings();
+        hideBars();
+
+        thread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                emulate();
+            }
+        }, "emulador");
+        thread.start();
+    }
+
+    private void applySettings() {
+        screenMode = settings.screen();
+        smooth = settings.smooth();
+        volume = settings.volume() / 4f;
+        pad.apply(settings);
+    }
+
+    private void hideBars() {
+        // pantalla completa: sin barra de estado ni de navegacion (0x1706 = inmersivo, Android 4.4+)
+        getWindow().getDecorView().setSystemUiVisibility(0x1706);
+    }
+
+    private File dir(String name) {
+        File f = new File(getFilesDir(), name);
+        f.mkdirs();
+        return f;
+    }
+
+    private String slotPath(int n) {
+        return new File(dir("saves"), id + "_" + n + ".state").getPath();
+    }
+
+    private void toast(final String text) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                Toast.makeText(GameActivity.this, text, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void fail(final String text) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (isFinishing()) return;
+                status.setVisibility(View.GONE);
+                new AlertDialog.Builder(GameActivity.this)
+                        .setTitle("No se pudo abrir el juego")
+                        .setMessage(text)
+                        .setCancelable(false)
+                        .setPositiveButton("SALIR", new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int w) {
+                                finish();
+                            }
+                        })
+                        .show();
+            }
+        });
+    }
+
+    // ---------- el emulador ----------
+
+    private void emulate() {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
+        String core = getApplicationInfo().nativeLibraryDir + "/"
+                + (system == Game.SNES ? "libsnes9x.so" : "libvba.so");
+        File saves = dir("saves");
+        if (!Core.load(core, rom, dir("system").getPath(), saves.getPath())) {
+            String log = Core.log();
+            fail("El núcleo no pudo abrir este archivo.\n\n" + (log == null ? "" : log));
+            return;
+        }
+        final String ram = new File(saves, id + ".srm").getPath();
+        Core.loadRam(ram);
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                status.setVisibility(View.GONE);
+            }
+        });
+
+        int rate = (int) Math.round(Core.sampleRate());
+        int min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
+        int bufBytes = Math.max(min * 2, rate / 6 * 4);        // ~160 ms de audio
+        AudioTrack track = new AudioTrack(AudioManager.STREAM_MUSIC, rate, AudioFormat.CHANNEL_OUT_STEREO,
+                AudioFormat.ENCODING_PCM_16BIT, bufBytes, AudioTrack.MODE_STREAM);
+        track.play();
+
+        short[] audio = new short[16384];
+        Bitmap bitmap = null;
+        RectF dst = new RectF();
+        final long frameNs = (long) (1e9 / Core.fps());
+        long next = System.nanoTime();
+        long lastRam = next;
+        float applied = -1f;
+        boolean idle = false;
+
+        while (running) {
+            if (saveSlot > 0) {
+                int s = saveSlot;
+                saveSlot = 0;
+                toast(Core.saveState(slotPath(s)) ? "Partida guardada en la ranura " + s : "No se pudo guardar");
+            }
+            if (loadSlot > 0) {
+                int s = loadSlot;
+                loadSlot = 0;
+                toast(Core.loadState(slotPath(s)) ? "Partida cargada" : "Esa ranura está vacía");
+            }
+            if (resetReq) {
+                resetReq = false;
+                Core.reset();
+            }
+            if (!resumed || dialogs > 0) {
+                if (!idle) {
+                    idle = true;
+                    track.pause();
+                    track.flush();
+                    Core.saveRam(ram);            // por si se cierra la app estando en pausa
+                }
+                try {
+                    Thread.sleep(40);
+                } catch (InterruptedException e) {
+                    break;
+                }
+                next = System.nanoTime();
+                continue;
+            }
+            if (idle) {
+                idle = false;
+                track.play();
+                next = System.nanoTime();
+            }
+
+            int n = Core.run(pad.read() | keys | axes, audio);
+            if (applied != volume) {
+                applied = volume;
+                track.setStereoVolume(applied, applied);
+            }
+
+            int size = Core.size(), w = size >> 16, h = size & 0xFFFF;
+            if (w > 0 && h > 0) {
+                if (bitmap == null || bitmap.getWidth() != w || bitmap.getHeight() != h)
+                    bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                Core.draw(bitmap);
+                // si vamos mas de un cuadro atrasados, no se dibuja este para alcanzar el ritmo
+                boolean late = next - System.nanoTime() < -frameNs;
+                if (!late && surfaceReady) draw(bitmap, dst);
+            }
+
+            // el sonido marca el ritmo; el reloj evita ir acelerado si el audio no bloquea
+            if (n > 0) track.write(audio, 0, n);
+            next += frameNs;
+            long wait = next - System.nanoTime();
+            if (wait > 25000000L) {
+                try {
+                    Thread.sleep((wait - 25000000L) / 1000000L);
+                } catch (InterruptedException e) {
+                    break;
+                }
+            } else if (wait < -100000000L) {
+                next = System.nanoTime();
+            }
+            if (System.nanoTime() - lastRam > 20000000000L) {
+                lastRam = System.nanoTime();
+                Core.saveRam(ram);
+            }
+        }
+        Core.saveRam(ram);
+        Core.unload();
+        try {
+            track.stop();
+        } catch (Exception ignored) {
+        }
+        track.release();
+        if (destroyed) Process.killProcess(Process.myPid());
+    }
+
+    private void draw(Bitmap bitmap, RectF dst) {
+        SurfaceHolder holder = screen.getHolder();
+        Canvas canvas = null;
+        try {
+            canvas = holder.lockCanvas();
+            if (canvas == null) return;
+            float cw = canvas.getWidth(), ch = canvas.getHeight();
+            float w = cw, h = ch;
+            int mode = screenMode;
+            if (mode != 1) {
+                float aspect = Core.aspect();
+                if (cw / ch > aspect) w = ch * aspect; else h = cw / aspect;
+            }
+            if (mode == 2) {
+                int k = Math.max(1, (int) Math.min(cw / bitmap.getWidth(), ch / bitmap.getHeight()));
+                w = bitmap.getWidth() * k;
+                h = bitmap.getHeight() * k;
+            }
+            dst.set((cw - w) / 2, (ch - h) / 2, (cw + w) / 2, (ch + h) / 2);
+            paint.setFilterBitmap(smooth);
+            canvas.drawColor(Color.BLACK);
+            canvas.drawBitmap(bitmap, null, dst, paint);
+        } catch (RuntimeException ignored) {
+        } finally {
+            if (canvas != null) {
+                try {
+                    holder.unlockCanvasAndPost(canvas);
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }
+    }
+
+    // ---------- menu ----------
+
+    private void open(AlertDialog.Builder b) {
+        dialogs++;
+        pad.release();
+        AlertDialog d = b.create();
+        d.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(DialogInterface x) {
+                dialogs--;
+                hideBars();
+            }
+        });
+        d.show();
+    }
+
+    private void again() {
+        screen.post(new Runnable() {
+            @Override
+            public void run() {
+                showMenu();
+            }
+        });
+    }
+
+    private void showMenu() {
+        if (dialogs > 0 || isFinishing()) return;
+        final String[] items = {
+                "CONTINUAR",
+                "GUARDAR PARTIDA…",
+                "CARGAR PARTIDA…",
+                "REINICIAR JUEGO",
+                "PANTALLA: " + Settings.SCREEN[settings.screen()],
+                "SUAVIZADO: " + (settings.smooth() ? "SÍ" : "NO"),
+                "VOLUMEN: " + Settings.VOLUME[settings.volume()],
+                "BOTONES: " + Settings.SIZE[settings.size()],
+                "SALIR AL MENÚ",
+        };
+        open(new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        switch (which) {
+                            case 1: slots(true); break;
+                            case 2: slots(false); break;
+                            case 3: resetReq = true; break;
+                            case 4: settings.cycleScreen(); applySettings(); again(); break;
+                            case 5: settings.toggleSmooth(); applySettings(); again(); break;
+                            case 6: settings.cycleVolume(); applySettings(); again(); break;
+                            case 7: settings.cycleSize(); applySettings(); again(); break;
+                            case 8: finish(); break;
+                            default: break;
+                        }
+                    }
+                }));
+    }
+
+    private void slots(final boolean save) {
+        final String[] items = new String[3];
+        for (int i = 0; i < 3; i++) {
+            File f = new File(slotPath(i + 1));
+            items[i] = "RANURA " + (i + 1) + (f.exists()
+                    ? "  ·  " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                    .format(new Date(f.lastModified())) : "  ·  vacía");
+        }
+        screen.post(new Runnable() {
+            @Override
+            public void run() {
+                open(new AlertDialog.Builder(GameActivity.this)
+                        .setTitle(save ? "Guardar en" : "Cargar de")
+                        .setItems(items, new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int which) {
+                                if (save) saveSlot = which + 1; else loadSlot = which + 1;
+                            }
+                        })
+                        .setNegativeButton("CANCELAR", null));
+            }
+        });
+    }
+
+    // ---------- teclas y mando ----------
+
+    private static int bitFor(int code) {
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_UP: return Core.UP;
+            case KeyEvent.KEYCODE_DPAD_DOWN: return Core.DOWN;
+            case KeyEvent.KEYCODE_DPAD_LEFT: return Core.LEFT;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return Core.RIGHT;
+            case KeyEvent.KEYCODE_BUTTON_A: case KeyEvent.KEYCODE_Z: return Core.B;
+            case KeyEvent.KEYCODE_BUTTON_B: case KeyEvent.KEYCODE_X: return Core.A;
+            case KeyEvent.KEYCODE_BUTTON_X: case KeyEvent.KEYCODE_A: return Core.Y;
+            case KeyEvent.KEYCODE_BUTTON_Y: case KeyEvent.KEYCODE_S: return Core.X;
+            case KeyEvent.KEYCODE_BUTTON_L1: case KeyEvent.KEYCODE_BUTTON_L2: case KeyEvent.KEYCODE_Q: return Core.L;
+            case KeyEvent.KEYCODE_BUTTON_R1: case KeyEvent.KEYCODE_BUTTON_R2: case KeyEvent.KEYCODE_W: return Core.R;
+            case KeyEvent.KEYCODE_BUTTON_SELECT: case KeyEvent.KEYCODE_SHIFT_RIGHT: return Core.SELECT;
+            case KeyEvent.KEYCODE_BUTTON_START: case KeyEvent.KEYCODE_ENTER: return Core.START;
+            default: return 0;
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        int code = e.getKeyCode();
+        if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_MENU) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) showMenu();
+            return true;
+        }
+        int bit = bitFor(code);
+        if (bit == 0 || dialogs > 0) return super.dispatchKeyEvent(e);
+        if (e.getAction() == KeyEvent.ACTION_DOWN) keys |= bit;
+        else if (e.getAction() == KeyEvent.ACTION_UP) keys &= ~bit;
+        if ((e.getSource() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD) {
+            // con un mando de verdad conectado se ocultan los botones en pantalla
+            pad.setVisibility(View.GONE);
+        }
+        return true;
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        if ((e.getSource() & InputDevice.SOURCE_JOYSTICK) != 0 && e.getAction() == MotionEvent.ACTION_MOVE) {
+            float x = e.getAxisValue(MotionEvent.AXIS_HAT_X), y = e.getAxisValue(MotionEvent.AXIS_HAT_Y);
+            if (x == 0 && y == 0) {
+                x = e.getAxisValue(MotionEvent.AXIS_X);
+                y = e.getAxisValue(MotionEvent.AXIS_Y);
+            }
+            int a = 0;
+            if (x < -.5f) a |= Core.LEFT;
+            if (x > .5f) a |= Core.RIGHT;
+            if (y < -.5f) a |= Core.UP;
+            if (y > .5f) a |= Core.DOWN;
+            axes = a;
+            return true;
+        }
+        return super.dispatchGenericMotionEvent(e);
+    }
+
+    // ---------- ciclo de vida ----------
+
+    @Override
+    public void surfaceCreated(SurfaceHolder h) {
+        surfaceReady = true;
+    }
+
+    @Override
+    public void surfaceChanged(SurfaceHolder h, int f, int w, int ht) {
+    }
+
+    @Override
+    public void surfaceDestroyed(SurfaceHolder h) {
+        surfaceReady = false;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        resumed = true;
+        hideBars();
+    }
+
+    @Override
+    protected void onPause() {
+        resumed = false;
+        pad.release();
+        super.onPause();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideBars();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        destroyed = true;
+        running = false;
+        // el proceso :game se cierra del todo para que el siguiente juego arranque limpio
+        if (!thread.isAlive()) Process.killProcess(Process.myPid());
+    }
+}

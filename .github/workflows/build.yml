@@ -1,0 +1,136 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ retro-hub ]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+env:
+  # Nucleos libretro (codigo abierto) fijados a un commit para que la compilacion sea repetible
+  SNES_COMMIT: a79dfe9047e7fec58808aefe48ad2bf499c7af11
+  GBA_COMMIT: 3368846492beb2632d8d6b013582abb3b720689e
+  NDK_VERSION: 23.2.8568313
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurar JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Instalar NDK r23c (soporta Android 4.x)
+        run: |
+          set -e
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION"
+          echo "NDK=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Cache de los nucleos
+        id: cores
+        uses: actions/cache@v4
+        with:
+          path: core-out
+          key: cores-armv7-${{ env.SNES_COMMIT }}-${{ env.GBA_COMMIT }}-ndk23-v1
+
+      - name: Compilar el nucleo de SNES (snes9x2005)
+        if: steps.cores.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/snes" core-out && cd "$RUNNER_TEMP/snes"
+          git init -q
+          git fetch -q --depth 1 https://github.com/libretro/snes9x2005 "$SNES_COMMIT"
+          git checkout -q FETCH_HEAD
+          "$NDK/ndk-build" -j"$(nproc)" APP_ABI=armeabi-v7a APP_PLATFORM=android-17 \
+            NDK_PROJECT_PATH="$PWD" APP_BUILD_SCRIPT="$PWD/jni/Android.mk" NDK_APPLICATION_MK="$PWD/jni/Application.mk"
+          cp libs/armeabi-v7a/libretro.so "$GITHUB_WORKSPACE/core-out/libsnes9x.so"
+          cp copyright "$GITHUB_WORKSPACE/core-out/SNES9X-LICENSE.txt"
+
+      - name: Compilar el nucleo de GBA (vba-next)
+        if: steps.cores.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/gba" core-out && cd "$RUNNER_TEMP/gba"
+          git init -q
+          git fetch -q --depth 1 https://github.com/libretro/vba-next "$GBA_COMMIT"
+          git checkout -q FETCH_HEAD
+          "$NDK/ndk-build" -j"$(nproc)" APP_ABI=armeabi-v7a APP_PLATFORM=android-17 \
+            NDK_PROJECT_PATH="$PWD" APP_BUILD_SCRIPT="$PWD/libretro/jni/Android.mk" NDK_APPLICATION_MK="$PWD/libretro/jni/Application.mk"
+          cp libs/armeabi-v7a/libretro.so "$GITHUB_WORKSPACE/core-out/libvba.so"
+          cp LICENSE "$GITHUB_WORKSPACE/core-out/VBA-LICENSE.txt"
+
+      - name: Compilar el anfitrion nativo
+        run: |
+          set -e
+          cd native
+          "$NDK/ndk-build" -j"$(nproc)" NDK_PROJECT_PATH="$PWD" APP_BUILD_SCRIPT="$PWD/Android.mk" NDK_APPLICATION_MK="$PWD/Application.mk"
+          mkdir -p "$GITHUB_WORKSPACE/app/src/main/jniLibs/armeabi-v7a"
+          cp libs/armeabi-v7a/libretrohost.so "$GITHUB_WORKSPACE/app/src/main/jniLibs/armeabi-v7a/"
+
+      - name: Meter los nucleos en la app
+        run: |
+          cp core-out/libsnes9x.so core-out/libvba.so app/src/main/jniLibs/armeabi-v7a/
+          cp core-out/SNES9X-LICENSE.txt core-out/VBA-LICENSE.txt app/src/main/assets/
+          ls -la app/src/main/jniLibs/armeabi-v7a/
+
+      - name: Recuperar la firma
+        id: key
+        uses: actions/cache@v4
+        with:
+          path: ci.keystore
+          key: retrohub-keystore-v1
+
+      - name: Crear la firma (solo la primera vez)
+        if: steps.key.outputs.cache-hit != 'true'
+        run: |
+          keytool -genkeypair -keystore ci.keystore -storetype PKCS12 -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Retro Hub"
+
+      - name: Compilar APK de depuración
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Verificar el APK
+        run: |
+          set -e
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BUILD_TOOLS/aapt" dump badging "$APK" | head -4
+          "$BUILD_TOOLS/apksigner" verify "$APK"
+          unzip -l "$APK" | grep -E 'lib/armeabi-v7a/'
+          test "$(unzip -l "$APK" | grep -cE 'lib/armeabi-v7a/lib(retrohost|snes9x|vba).so')" = 3
+          cp "$APK" RetroHub.apk
+
+      - name: Preparar el changelog (mensaje del commit sin las lineas de atribucion interna)
+        id: changelog
+        shell: bash
+        run: |
+          {
+            echo "message<<CHANGELOG_EOF"
+            git log -1 --pretty=%B | grep -vE '^(Co-Authored-By:|Claude-Session:)'
+            echo "CHANGELOG_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Publicar como Release descargable
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: retrohub-${{ github.run_number }}
+          name: Retro Hub 1.0.0 (build ${{ github.run_number }})
+          body: |
+            Descarga RetroHub.apk e instalalo en la tablet (Android 4.2 o superior, ARMv7).
+            No incluye juegos: pon tus propios archivos .smc/.sfc (SNES) y .gba (GBA).
+            Nucleos: snes9x2005 y vba-next (proyecto libretro).
+
+            ${{ steps.changelog.outputs.message }}
+          files: RetroHub.apk
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

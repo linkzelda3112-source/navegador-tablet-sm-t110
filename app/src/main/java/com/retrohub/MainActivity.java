@@ -1,0 +1,598 @@
+package com.retrohub;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.OpenableColumns;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+/** El launcher: una fila de caratulas para elegir juego, como una consola. */
+public class MainActivity extends Activity implements Carousel.Listener, Covers.Listener {
+
+    private static final int REQ_ADD = 21, REQ_IMAGE = 22;
+    private static final String[] FILTERS = {"TODOS", "SNES", "GBA", "FAVORITOS"};
+
+    private Library lib;
+    private Covers covers;
+    private Settings settings;
+    private final List<Game> all = new ArrayList<Game>();
+    private final List<Game> shown = new ArrayList<Game>();
+    private int filter;
+    private boolean scanning;
+
+    private Carousel carousel;
+    private TextView subtitle, filterLabel, nameLabel, countLabel, empty;
+    private Game coverTarget;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,
+                WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        settings = new Settings(this);
+        lib = new Library(this);
+        covers = new Covers(this, settings);
+        covers.setListener(this);
+        buildUi();
+        rescan(null);
+    }
+
+    private void buildUi() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF090A2C);
+        root.addView(new Ui.Background(this), new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        root.addView(col, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // ---- cabecera ----
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(Ui.dpi(this, 26), Ui.dpi(this, 14), Ui.dpi(this, 26), Ui.dpi(this, 6));
+        head.addView(new Ui.ArcadeIcon(this), new LinearLayout.LayoutParams(Ui.dpi(this, 54), Ui.dpi(this, 54)));
+
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setPadding(Ui.dpi(this, 16), 0, 0, 0);
+        TextView title = new TextView(this);
+        title.setText("Retro Hub");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(28);
+        title.setTypeface(Ui.LIGHT);
+        titles.addView(title);
+        subtitle = new TextView(this);
+        subtitle.setText("Buscando juegos…");
+        subtitle.setTextColor(0xB3FFFFFF);
+        subtitle.setTextSize(15);
+        subtitle.setTypeface(Ui.LIGHT);
+        titles.addView(subtitle);
+        head.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        filterLabel = new TextView(this);
+        filterLabel.setTextColor(Color.WHITE);
+        filterLabel.setTextSize(26);
+        filterLabel.setTypeface(Ui.LIGHT);
+        filterLabel.setPadding(Ui.dpi(this, 16), Ui.dpi(this, 8), Ui.dpi(this, 6), Ui.dpi(this, 8));
+        filterLabel.setClickable(true);
+        filterLabel.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                cycleFilter(1);
+            }
+        });
+        head.addView(filterLabel);
+        col.addView(head, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // ---- carrusel ----
+        FrameLayout mid = new FrameLayout(this);
+        carousel = new Carousel(this, covers, this);
+        mid.addView(carousel, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        empty = new TextView(this);
+        empty.setTextColor(0xE6FFFFFF);
+        empty.setTextSize(20);
+        empty.setTypeface(Ui.LIGHT);
+        empty.setGravity(Gravity.CENTER);
+        empty.setPadding(Ui.dpi(this, 40), 0, Ui.dpi(this, 40), 0);
+        empty.setVisibility(View.GONE);
+        mid.addView(empty, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        col.addView(mid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // ---- nombre del juego elegido ----
+        LinearLayout nameBar = new LinearLayout(this);
+        nameBar.setOrientation(LinearLayout.VERTICAL);
+        nameBar.setGravity(Gravity.CENTER);
+        nameBar.setBackgroundColor(0xB0343A44);
+        nameBar.setPadding(Ui.dpi(this, 20), Ui.dpi(this, 6), Ui.dpi(this, 20), Ui.dpi(this, 8));
+        nameLabel = new TextView(this);
+        nameLabel.setTextColor(Color.WHITE);
+        nameLabel.setTextSize(28);
+        nameLabel.setTypeface(Ui.LIGHT);
+        nameLabel.setSingleLine(true);
+        nameLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        nameLabel.setGravity(Gravity.CENTER);
+        nameBar.addView(nameLabel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        countLabel = new TextView(this);
+        countLabel.setTextColor(0xCCFFFFFF);
+        countLabel.setTextSize(15);
+        countLabel.setTypeface(Ui.LIGHT);
+        countLabel.setGravity(Gravity.CENTER);
+        nameBar.addView(countLabel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        col.addView(nameBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // ---- botones de abajo ----
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(0xFFF7F7FA);
+        bar.setPadding(Ui.dpi(this, 10), Ui.dpi(this, 8), Ui.dpi(this, 10), Ui.dpi(this, 8));
+        addAction(bar, new Ui.Badge(this, Ui.Badge.LETTER, "A", Ui.GREEN), "Jugar", new Runnable() {
+            public void run() {
+                play(current());
+            }
+        });
+        addAction(bar, new Ui.Badge(this, Ui.Badge.LETTER, "Y", Ui.GOLD), "Detalles", new Runnable() {
+            public void run() {
+                details(current());
+            }
+        });
+        addAction(bar, new Ui.Badge(this, Ui.Badge.LETTER, "X", Ui.BLUE), "Agregar", new Runnable() {
+            public void run() {
+                pickGame();
+            }
+        });
+        addAction(bar, new Ui.Badge(this, Ui.Badge.STAR, null, Ui.PURPLE), "Favorito", new Runnable() {
+            public void run() {
+                toggleFavorite(current());
+            }
+        });
+        addAction(bar, new Ui.Badge(this, Ui.Badge.GEAR, null, Ui.GRAY), "Ajustes", new Runnable() {
+            public void run() {
+                showSettings();
+            }
+        });
+        col.addView(bar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        setContentView(root);
+        updateFilterLabel();
+    }
+
+    private void addAction(LinearLayout bar, Ui.Badge badge, String label, final Runnable r) {
+        bar.addView(Ui.action(this, badge, label, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                r.run();
+            }
+        }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    }
+
+    // ---------- lista de juegos ----------
+
+    private Game current() {
+        int i = carousel.index();
+        return i < 0 || i >= shown.size() ? null : shown.get(i);
+    }
+
+    /** Busca juegos en segundo plano; despues vuelve a elegir "keep" si sigue en la lista. */
+    private void rescan(final String keepId) {
+        if (scanning) return;
+        scanning = true;
+        subtitle.setText("Buscando juegos…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final List<Game> found = lib.scan();
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        scanning = false;
+                        all.clear();
+                        all.addAll(found);
+                        applyFilter(keepId);
+                    }
+                });
+            }
+        }, "buscar-juegos").start();
+    }
+
+    private void applyFilter(String keepId) {
+        // lo ultimo que jugaste va primero
+        Collections.sort(all, new Comparator<Game>() {
+            @Override
+            public int compare(Game a, Game b) {
+                long ta = lib.lastPlayed(a), tb = lib.lastPlayed(b);
+                if (ta != tb) return ta < tb ? 1 : -1;
+                return a.title.compareToIgnoreCase(b.title);
+            }
+        });
+        shown.clear();
+        for (Game g : all) {
+            if (filter == 1 && g.system != Game.SNES) continue;
+            if (filter == 2 && g.system != Game.GBA) continue;
+            if (filter == 3 && !lib.favorite(g)) continue;
+            shown.add(g);
+        }
+        int keep = 0;
+        if (keepId != null) {
+            for (int i = 0; i < shown.size(); i++) if (shown.get(i).id.equals(keepId)) keep = i;
+        }
+        carousel.show(shown, keep);
+        int snes = 0, gba = 0;
+        for (Game g : all) {
+            if (g.system == Game.SNES) snes++; else gba++;
+        }
+        subtitle.setText(all.isEmpty() ? "Sin juegos todavía"
+                : snes + " de SNES  ·  " + gba + " de GBA");
+        if (shown.isEmpty()) {
+            empty.setText(all.isEmpty()
+                    ? "No encontré juegos en el tablet.\n\nCopia tus archivos .smc, .sfc (SNES) o .gba (GBA),\no toca X Agregar para elegir uno."
+                    : "No hay juegos en este filtro.\n\nToca arriba a la derecha para cambiarlo.");
+            empty.setVisibility(View.VISIBLE);
+        } else {
+            empty.setVisibility(View.GONE);
+        }
+    }
+
+    private void cycleFilter(int delta) {
+        Game g = current();
+        filter = (filter + delta + FILTERS.length) % FILTERS.length;
+        updateFilterLabel();
+        applyFilter(g == null ? null : g.id);
+    }
+
+    private void updateFilterLabel() {
+        filterLabel.setText(FILTERS[filter] + "  ›");
+    }
+
+    // ---------- Carousel.Listener ----------
+
+    @Override
+    public void selected(int index) {
+        if (index < 0 || index >= shown.size()) {
+            nameLabel.setText("");
+            countLabel.setText("");
+            return;
+        }
+        Game g = shown.get(index);
+        nameLabel.setText((lib.favorite(g) ? "★ " : "") + g.title);
+        countLabel.setText(g.systemName() + "  ·  " + (index + 1) + " de " + shown.size());
+    }
+
+    @Override
+    public void launch(int index) {
+        if (index >= 0 && index < shown.size()) play(shown.get(index));
+    }
+
+    @Override
+    public void details(int index) {
+        if (index >= 0 && index < shown.size()) details(shown.get(index));
+    }
+
+    @Override
+    public void changed() {
+        carousel.invalidate();
+    }
+
+    // ---------- jugar ----------
+
+    private void play(final Game g) {
+        if (g == null) return;
+        if (g.zip()) Toast.makeText(this, "Preparando juego…", Toast.LENGTH_SHORT).show();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final File rom = lib.romFile(g);
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            lib.played(g);
+                            Intent i = new Intent(MainActivity.this, GameActivity.class);
+                            i.putExtra("rom", rom.getAbsolutePath());
+                            i.putExtra("system", g.system);
+                            i.putExtra("title", g.title);
+                            i.putExtra("id", g.id);
+                            startActivity(i);
+                        }
+                    });
+                } catch (final Exception e) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            Toast.makeText(MainActivity.this, "No se pudo abrir el juego: " + e.getMessage(),
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }
+            }
+        }, "preparar-juego").start();
+    }
+
+    private void toggleFavorite(Game g) {
+        if (g == null) return;
+        lib.setFavorite(g, !lib.favorite(g));
+        selected(carousel.index());
+        if (filter == 3) applyFilter(g.id);
+    }
+
+    // ---------- detalles ----------
+
+    private void details(final Game g) {
+        if (g == null) return;
+        final boolean fav = lib.favorite(g);
+        String info = g.systemName() + "  ·  " + sizeText(g.size) + (g.zip() ? "  ·  .zip" : "");
+        final String[] items = {
+                info,
+                "JUGAR",
+                fav ? "QUITAR DE FAVORITOS" : "MARCAR FAVORITO",
+                "PONER MI IMAGEN…",
+                "BUSCAR CARÁTULA EN INTERNET",
+                "VOLVER A LA CARÁTULA AUTOMÁTICA",
+                "QUITAR DE LA LISTA"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle(g.title)
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        switch (which) {
+                            case 1:
+                                play(g);
+                                break;
+                            case 2:
+                                toggleFavorite(g);
+                                break;
+                            case 3:
+                                coverTarget = g;
+                                pickImage();
+                                break;
+                            case 4:
+                                Toast.makeText(MainActivity.this, "Buscando carátula…", Toast.LENGTH_SHORT).show();
+                                covers.searchNow(g, new Covers.Result() {
+                                    @Override
+                                    public void done(boolean ok) {
+                                        Toast.makeText(MainActivity.this, ok ? "¡Carátula encontrada!"
+                                                : "No encontré carátula (¿hay internet?). Puedes poner tu imagen.",
+                                                Toast.LENGTH_LONG).show();
+                                    }
+                                });
+                                break;
+                            case 5:
+                                covers.clearCustom(g);
+                                break;
+                            case 6:
+                                confirmRemove(g);
+                                break;
+                            default:
+                                break;
+                        }
+                    }
+                })
+                .setNegativeButton("CERRAR", null)
+                .show();
+    }
+
+    private void confirmRemove(final Game g) {
+        new AlertDialog.Builder(this)
+                .setTitle("¿Quitar de la lista?")
+                .setMessage("El archivo del juego no se borra del tablet; solo deja de aparecer aquí.")
+                .setPositiveButton("QUITAR", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        lib.hide(g);
+                        all.remove(g);
+                        applyFilter(null);
+                    }
+                })
+                .setNegativeButton("CANCELAR", null)
+                .show();
+    }
+
+    private static String sizeText(long bytes) {
+        if (bytes >= 1024 * 1024) return String.format(java.util.Locale.US, "%.1f MB", bytes / 1048576.0);
+        return Math.max(1, bytes / 1024) + " KB";
+    }
+
+    // ---------- agregar juego / imagen ----------
+
+    private void pickGame() {
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.setType("*/*");
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        try {
+            startActivityForResult(Intent.createChooser(i, "Elige un juego (.smc .sfc .gba .zip)"), REQ_ADD);
+        } catch (Exception e) {
+            Toast.makeText(this, "No hay una app para elegir archivos.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void pickImage() {
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.setType("image/*");
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        try {
+            startActivityForResult(Intent.createChooser(i, "Elige la carátula"), REQ_IMAGE);
+        } catch (Exception e) {
+            Toast.makeText(this, "No hay una app para elegir imágenes.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private String displayName(Uri u) {
+        Cursor c = null;
+        try {
+            c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
+            if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0);
+        } catch (Exception ignored) {
+        } finally {
+            if (c != null) c.close();
+        }
+        String p = u.getLastPathSegment();
+        if (p == null) return "juego";
+        return p.substring(p.lastIndexOf('/') + 1);
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        final Uri uri = data.getData();
+        if (req == REQ_IMAGE && coverTarget != null) {
+            final Game g = coverTarget;
+            coverTarget = null;
+            try {
+                InputStream in = getContentResolver().openInputStream(uri);
+                boolean ok = in != null && covers.setCustom(g, in);
+                Toast.makeText(this, ok ? "Carátula puesta" : "No se pudo leer la imagen", Toast.LENGTH_SHORT).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "No se pudo leer la imagen", Toast.LENGTH_SHORT).show();
+            }
+        } else if (req == REQ_ADD) {
+            final String name = displayName(uri);
+            final String ext = Library.ext(name);
+            if (Library.systemOf(name) < 0 && !ext.equals("zip")) {
+                Toast.makeText(this, "Ese archivo no es de SNES (.smc .sfc) ni de GBA (.gba).", Toast.LENGTH_LONG).show();
+                return;
+            }
+            Toast.makeText(this, "Agregando juego…", Toast.LENGTH_SHORT).show();
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        InputStream in = getContentResolver().openInputStream(uri);
+                        if (in == null) throw new Exception("No se pudo leer el archivo");
+                        final File f = lib.importRom(in, name);
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                scanning = false;
+                                rescan(new Game(f, Math.max(0, Library.systemOf(f.getName())), null).id);
+                            }
+                        });
+                    } catch (final Exception e) {
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                Toast.makeText(MainActivity.this, "No se pudo agregar: " + e.getMessage(),
+                                        Toast.LENGTH_LONG).show();
+                            }
+                        });
+                    }
+                }
+            }, "agregar-juego").start();
+        }
+    }
+
+    // ---------- ajustes ----------
+
+    private void showSettings() {
+        final String[] items = {
+                "PANTALLA: " + Settings.SCREEN[settings.screen()],
+                "SUAVIZADO: " + (settings.smooth() ? "SÍ" : "NO"),
+                "VOLUMEN: " + Settings.VOLUME[settings.volume()],
+                "BOTONES EN PANTALLA: " + Settings.SIZE[settings.size()],
+                "VIBRACIÓN: " + (settings.vibrate() ? "SÍ" : "NO"),
+                "CARÁTULAS DE INTERNET: " + (settings.onlineCovers() ? "SÍ" : "NO"),
+                "BUSCAR JUEGOS DE NUEVO",
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("Ajustes")
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        switch (which) {
+                            case 0: settings.cycleScreen(); break;
+                            case 1: settings.toggleSmooth(); break;
+                            case 2: settings.cycleVolume(); break;
+                            case 3: settings.cycleSize(); break;
+                            case 4: settings.toggleVibrate(); break;
+                            case 5: settings.toggleOnline(); break;
+                            default:
+                                Game g = current();
+                                rescan(g == null ? null : g.id);
+                                return;
+                        }
+                        showSettings();
+                    }
+                })
+                .setNegativeButton("CERRAR", null)
+                .show();
+    }
+
+    // ---------- mando fisico ----------
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent e) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                carousel.move(-1);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                carousel.move(1);
+                return true;
+            case KeyEvent.KEYCODE_BUTTON_A:
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+                play(current());
+                return true;
+            case KeyEvent.KEYCODE_BUTTON_Y:
+                details(current());
+                return true;
+            case KeyEvent.KEYCODE_BUTTON_X:
+                pickGame();
+                return true;
+            case KeyEvent.KEYCODE_BUTTON_L1:
+                cycleFilter(-1);
+                return true;
+            case KeyEvent.KEYCODE_BUTTON_R1:
+                cycleFilter(1);
+                return true;
+            case KeyEvent.KEYCODE_BUTTON_START:
+                showSettings();
+                return true;
+            default:
+                return super.onKeyDown(keyCode, e);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // al volver de un juego, el ultimo que jugaste sube al principio
+        if (!all.isEmpty()) {
+            Game g = current();
+            applyFilter(g == null ? null : g.id);
+        }
+    }
+}
