@@ -76,6 +76,7 @@ jobs:
 
       - name: Meter los nucleos en la app
         run: |
+          mkdir -p app/src/main/jniLibs/armeabi-v7a app/src/main/assets
           cp core-out/libsnes9x.so core-out/libvba.so app/src/main/jniLibs/armeabi-v7a/
           cp core-out/SNES9X-LICENSE.txt core-out/VBA-LICENSE.txt app/src/main/assets/
           ls -la app/src/main/jniLibs/armeabi-v7a/
