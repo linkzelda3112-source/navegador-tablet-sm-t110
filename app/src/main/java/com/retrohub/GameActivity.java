@@ -219,7 +219,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         track.play();
 
         final int bufFrames = bufBytes / 4;
-        long written = 0, base = track.getPlaybackHeadPosition();
+        long written = 0;
         short[] audio = new short[16384];
         Bitmap bitmap = null;
         RectF dst = new RectF();
@@ -229,6 +229,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         long started = next;
         float applied = -1f;
         boolean idle = false;
+        int skipped = 0;
+        long t0 = System.nanoTime();
 
         while (running) {
             if (saveSlot > 0) {
@@ -264,16 +266,22 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             if (idle) {
                 idle = false;
                 track.play();
-                base = track.getPlaybackHeadPosition();
                 written = 0;
+                t0 = System.nanoTime();
                 next = System.nanoTime();
             }
 
             // estado del buffer de audio: el nucleo se salta cuadros si va por debajo
-            long filled = written - (track.getPlaybackHeadPosition() - base);
-            if (filled < 0) filled = 0;
+            long consumed = (System.nanoTime() - t0) * rate / 1000000000L;
+            long filled = written - consumed;
+            boolean under = false;
+            if (filled < 0) {
+                t0 += filled * -1000000000L / rate;       // se vacio: el reloj se reajusta
+                filled = 0;
+                under = true;
+            }
             if (filled > bufFrames) filled = bufFrames;
-            Core.buffer((int) (filled * 100 / bufFrames), filled < bufFrames / 4);
+            Core.buffer((int) (filled * 100 / bufFrames), under);
 
             int n = Core.run(pad.read() | keys | axes, audio);
             if (applied != volume) {
@@ -285,10 +293,13 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             if (w > 0 && h > 0) {
                 if (bitmap == null || bitmap.getWidth() != w || bitmap.getHeight() != h)
                     bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-                Core.draw(bitmap);
-                // si vamos mas de un cuadro atrasados, no se dibuja este para alcanzar el ritmo
+                // si vamos atrasados no se dibuja cada cuadro, pero al menos uno de cada 4 (si no, pantalla negra)
                 boolean late = next - System.nanoTime() < -frameNs;
-                if (!late && surfaceReady) draw(bitmap, dst);
+                if (surfaceReady && (!late || ++skipped >= 4)) {
+                    skipped = 0;
+                    Core.draw(bitmap);
+                    draw(bitmap, dst);
+                }
             }
 
             // el sonido marca el ritmo; el reloj evita ir acelerado si el audio no bloquea

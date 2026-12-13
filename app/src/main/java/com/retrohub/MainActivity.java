@@ -472,11 +472,17 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
 
     /** La tablet no trae explorador de archivos, asi que la app trae el suyo. */
     private void pickGame() {
-        File start = android.os.Environment.getExternalStorageDirectory();
-        browse(start);
+        browse(android.os.Environment.getExternalStorageDirectory(), null);
     }
 
-    private void browse(final File dir) {
+    private static boolean isImage(String name) {
+        String e = Library.ext(name);
+        return e.equals("png") || e.equals("jpg") || e.equals("jpeg") || e.equals("bmp")
+                || e.equals("webp") || e.equals("gif");
+    }
+
+    /** Con cover != null se eligen imagenes para la caratula de ese juego; si no, juegos. */
+    private void browse(final File dir, final Game cover) {
         File[] list = dir.listFiles();
         final java.util.List<File> items = new java.util.ArrayList<File>();
         if (list != null) {
@@ -489,8 +495,9 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
             });
             for (File f : list) {
                 if (f.getName().startsWith(".")) continue;
-                if (f.isDirectory() || Library.systemOf(f.getName()) >= 0 || Library.ext(f.getName()).equals("zip"))
-                    items.add(f);
+                boolean ok = cover != null ? isImage(f.getName())
+                        : Library.systemOf(f.getName()) >= 0 || Library.ext(f.getName()).equals("zip");
+                if (f.isDirectory() || ok) items.add(f);
             }
         }
         final File parent = dir.getParentFile();
@@ -502,16 +509,18 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle(dir.getPath())
                 .setNegativeButton("CANCELAR", null);
-        if (names.length == 0) b.setMessage("No hay juegos (.smc .sfc .gba .zip) ni carpetas aquí.");
+        if (names.length == 0) b.setMessage(cover != null ? "No hay imágenes ni carpetas aquí." : "No hay juegos (.smc .sfc .gba .zip) ni carpetas aquí.");
         else b.setItems(names, new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface d, int which) {
                 if (up && which == 0) {
-                    browse(parent);
+                    browse(parent, cover);
                     return;
                 }
                 File f = items.get(which - (up ? 1 : 0));
-                if (f.isDirectory()) browse(f); else importFile(f);
+                if (f.isDirectory()) browse(f, cover);
+                else if (cover != null) setCover(cover, f);
+                else importFile(f);
             }
         });
         b.show();
@@ -547,14 +556,18 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
     }
 
     private void pickImage() {
-        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-        i.setType("image/*");
-        i.addCategory(Intent.CATEGORY_OPENABLE);
+        if (coverTarget == null) return;
+        browse(android.os.Environment.getExternalStorageDirectory(), coverTarget);
+    }
+
+    private void setCover(final Game g, final File img) {
+        boolean ok = false;
         try {
-            startActivityForResult(Intent.createChooser(i, "Elige la carátula"), REQ_IMAGE);
-        } catch (Exception e) {
-            Toast.makeText(this, "No hay una app para elegir imágenes.", Toast.LENGTH_LONG).show();
+            ok = covers.setCustom(g, new java.io.FileInputStream(img));
+        } catch (Exception ignored) {
         }
+        Toast.makeText(this, ok ? "Carátula puesta" : "No se pudo leer la imagen", Toast.LENGTH_SHORT).show();
+        if (ok) carousel.invalidate();
     }
 
     private String displayName(Uri u) {
