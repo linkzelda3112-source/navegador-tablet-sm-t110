@@ -470,15 +470,80 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
 
     // ---------- agregar juego / imagen ----------
 
+    /** La tablet no trae explorador de archivos, asi que la app trae el suyo. */
     private void pickGame() {
-        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-        i.setType("*/*");
-        i.addCategory(Intent.CATEGORY_OPENABLE);
-        try {
-            startActivityForResult(Intent.createChooser(i, "Elige un juego (.smc .sfc .gba .zip)"), REQ_ADD);
-        } catch (Exception e) {
-            Toast.makeText(this, "No hay una app para elegir archivos.", Toast.LENGTH_LONG).show();
+        File start = android.os.Environment.getExternalStorageDirectory();
+        browse(start);
+    }
+
+    private void browse(final File dir) {
+        File[] list = dir.listFiles();
+        final java.util.List<File> items = new java.util.ArrayList<File>();
+        if (list != null) {
+            java.util.Arrays.sort(list, new java.util.Comparator<File>() {
+                @Override
+                public int compare(File x, File y) {
+                    if (x.isDirectory() != y.isDirectory()) return x.isDirectory() ? -1 : 1;
+                    return x.getName().compareToIgnoreCase(y.getName());
+                }
+            });
+            for (File f : list) {
+                if (f.getName().startsWith(".")) continue;
+                if (f.isDirectory() || Library.systemOf(f.getName()) >= 0 || Library.ext(f.getName()).equals("zip"))
+                    items.add(f);
+            }
         }
+        final File parent = dir.getParentFile();
+        final boolean up = parent != null && parent.canRead();
+        final String[] names = new String[items.size() + (up ? 1 : 0)];
+        int n = 0;
+        if (up) names[n++] = "..  (subir)";
+        for (File f : items) names[n++] = f.isDirectory() ? "[carpeta]  " + f.getName() : f.getName() + "   (" + sizeText(f.length()) + ")";
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(dir.getPath())
+                .setNegativeButton("CANCELAR", null);
+        if (names.length == 0) b.setMessage("No hay juegos (.smc .sfc .gba .zip) ni carpetas aquí.");
+        else b.setItems(names, new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface d, int which) {
+                if (up && which == 0) {
+                    browse(parent);
+                    return;
+                }
+                File f = items.get(which - (up ? 1 : 0));
+                if (f.isDirectory()) browse(f); else importFile(f);
+            }
+        });
+        b.show();
+    }
+
+    private void importFile(final File src) {
+        Toast.makeText(this, "Agregando " + src.getName() + "…", Toast.LENGTH_SHORT).show();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final File f = lib.importRom(new java.io.FileInputStream(src), src.getName());
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            scanning = false;
+                            rescan(new Game(f, Math.max(0, Library.systemOf(f.getName())), null).id);
+                            Toast.makeText(MainActivity.this, "Agregado. Si es un juego de Neo Geo, agrega también neogeo.zip.",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    });
+                } catch (final Exception e) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            Toast.makeText(MainActivity.this, "No se pudo agregar: " + e.getMessage(),
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }
+            }
+        }, "agregar-juego").start();
     }
 
     private void pickImage() {
