@@ -25,6 +25,7 @@ final class Carousel extends View {
     private final List<Game> items = new ArrayList<Game>();
     private final Covers covers;
     private final Listener listener;
+    private final android.graphics.Rect src = new android.graphics.Rect();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint fill = new Paint();
     private final RectF card = new RectF(), art = new RectF();
@@ -164,19 +165,21 @@ final class Carousel extends View {
         card.set(x - w / 2, top, x + w / 2, bottom);
         Bitmap bmp = covers.get(items.get(i));
 
-        // el arte se ve entero dentro de la tarjeta (las caratulas no tienen todas la misma forma)
+        // la imagen llena toda la tarjeta (se recorta lo que sobra de los bordes, sin franjas negras)
         fill.setColor(0xFF0B0A22);
         canvas.drawRect(card, fill);
         float br = (float) bmp.getWidth() / bmp.getHeight(), cr = w / h;
+        int bw = bmp.getWidth(), bh = bmp.getHeight();
         if (br > cr) {
-            float hh = w / br;
-            art.set(card.left, card.centerY() - hh / 2, card.right, card.centerY() + hh / 2);
+            int sw = Math.round(bh * cr);
+            src.set((bw - sw) / 2, 0, (bw + sw) / 2, bh);
         } else {
-            float ww = h * br;
-            art.set(card.centerX() - ww / 2, card.top, card.centerX() + ww / 2, card.bottom);
+            int sh = Math.round(bw / cr);
+            src.set(0, (bh - sh) / 2, bw, (bh + sh) / 2);
         }
+        art.set(card);
         paint.setAlpha(255);
-        canvas.drawBitmap(bmp, null, art, paint);
+        canvas.drawBitmap(bmp, src, art, paint);
 
         // reflejo
         float stripH = h * .22f / STRIPS;
@@ -187,7 +190,7 @@ final class Carousel extends View {
             canvas.clipRect(card.left, bottom + k * stripH, card.right, bottom + (k + 1) * stripH);
             canvas.scale(1, -1, x, bottom);
             paint.setAlpha(alpha);
-            canvas.drawBitmap(bmp, null, art, paint);
+            canvas.drawBitmap(bmp, src, art, paint);
             canvas.restore();
         }
         paint.setAlpha(255);
