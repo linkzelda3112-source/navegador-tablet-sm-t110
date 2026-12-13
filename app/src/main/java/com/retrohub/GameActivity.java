@@ -177,13 +177,14 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         String dirLib = getApplicationInfo().nativeLibraryDir + "/";
         File saves = dir("saves");
         dir("saves/fbneo");
-        boolean skip = settings.frameskip();
+        int skip = settings.frameskip();   // 0 no, 1 automatico, 2 fuerte
         // opciones del nucleo (se leen cuando el nucleo las pide al cargar)
-        Core.option("gpsp_frameskip", skip ? "auto" : "disabled");
-        Core.option("snes9x_2005_frameskip", skip ? "auto" : "disabled");
+        Core.option("gpsp_frameskip", skip == 0 ? "disabled" : skip == 1 ? "auto" : "fixed_interval");
+        Core.option("gpsp_frameskip_interval", "1");
+        Core.option("snes9x_2005_frameskip", skip == 0 ? "disabled" : "auto");
         Core.option("fbneo-neogeo-mode", "DIPSWITCH");
         Core.option("fbneo-samplerate", "44100");
-        Core.option("fbneo-frameskip-type", skip ? "Auto" : "disabled");
+        Core.option("fbneo-frameskip-type", skip == 0 ? "disabled" : "Auto");
         final File guard = new File(getFilesDir(), "gpsp_try");
         if (lib.equals("libgpsp.so")) {
             try {

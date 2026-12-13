@@ -691,7 +691,7 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
                 "VIBRACIÓN: " + (settings.vibrate() ? "SÍ" : "NO"),
                 "CARÁTULAS DE INTERNET: " + (settings.onlineCovers() ? "SÍ" : "NO"),
                 "NÚCLEO DE GBA: " + Settings.GBA_CORE[settings.gbaCore()],
-                "SALTAR CUADROS SI VA LENTO (SNES, GBA Y NEO GEO): " + (settings.frameskip() ? "SÍ" : "NO"),
+                "SALTAR CUADROS SI VA LENTO: " + Settings.SKIP[settings.frameskip()],
                 "BUSCAR JUEGOS DE NUEVO",
                 "BUSCAR ACTUALIZACIÓN  (versión " + Updater.installedName(this) + ", compilación "
                         + Updater.installedBuild(this) + ")",

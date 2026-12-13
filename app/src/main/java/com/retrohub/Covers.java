@@ -57,6 +57,13 @@ final class Covers {
     void setListener(Listener l) { listener = l; }
 
     /** Devuelve ya una caratula (la real si esta lista, si no una generada) y pide la real en segundo plano. */
+    /** Proporcion ancho/alto de la tarjeta: se adapta a la imagen (sin cargarla si aun no esta). */
+    float aspect(Game g) {
+        Bitmap b = real.get(g.id);
+        float a = b == null ? (float) W / H : (float) b.getWidth() / b.getHeight();
+        return Math.max(.55f, Math.min(1.5f, a));
+    }
+
     Bitmap get(final Game g) {
         Bitmap b = real.get(g.id);
         if (b != null) return b;

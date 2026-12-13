@@ -114,15 +114,33 @@ final class Carousel extends View {
         return Math.max(1, centerHeight() * Covers.W / Covers.H * .84f);
     }
 
-    private float xOf(float offset) {
-        float extra = Math.max(-1, Math.min(1, offset)) * step() * .30f;
-        return getWidth() / 2f + offset * step() + extra;
+    private float[] cum = new float[0];   // posicion de cada tarjeta (cada una mide segun su imagen)
+
+    private float cardW(int i, float scale) {
+        return centerHeight() * scale * covers.aspect(items.get(i));
+    }
+
+    private void layout() {
+        int n = items.size();
+        if (cum.length != n) cum = new float[n];
+        for (int i = 1; i < n; i++)
+            cum[i] = cum[i - 1] + (cardW(i - 1, 1f) + cardW(i, 1f)) / 2f * .84f;
+    }
+
+    private float xAt(int i) {
+        int n = items.size();
+        float p = Math.max(0, Math.min(n - 1, position));
+        int f = (int) p;
+        float dp = cum[f] + (f + 1 < n ? (cum[f + 1] - cum[f]) * (p - f) : 0);
+        dp += (position - p) * step();
+        float extra = Math.max(-1, Math.min(1, i - position)) * step() * .30f;
+        return getWidth() / 2f + cum[i] - dp + extra;
     }
 
     private int at(float x) {
-        float half = step() / 2;
+        layout();
         for (int i = 0; i < items.size(); i++)
-            if (Math.abs(x - xOf(i - position)) <= half) return i;
+            if (Math.abs(x - xAt(i)) <= cardW(i, .87f) / 2) return i;
         return -1;
     }
 
@@ -144,8 +162,13 @@ final class Carousel extends View {
             if (Math.abs(target - position) < .005f) position = target;
             else postInvalidateOnAnimation();
         }
-        int span = (int) (getWidth() / step()) / 2 + 2;
-        int middle = Math.round(position);
+        if (items.isEmpty()) return;
+        layout();
+        int middle = Math.max(0, Math.min(items.size() - 1, Math.round(position)));
+        int lo = middle, hi = middle;
+        while (lo > 0 && xAt(lo - 1) + cardW(lo - 1, 1f) / 2 > 0) lo--;
+        while (hi < items.size() - 1 && xAt(hi + 1) - cardW(hi + 1, 1f) / 2 < getWidth()) hi++;
+        int span = Math.max(middle - lo, hi - middle);
         // de fuera hacia dentro, para que la del centro quede encima
         for (int d = span; d >= 0; d--) {
             drawCard(canvas, middle - d);
@@ -158,8 +181,8 @@ final class Carousel extends View {
         float offset = i - position;
         float near = Math.max(0, 1 - Math.abs(offset));
         float h = centerHeight() * (.74f + .26f * near);
-        float w = h * Covers.W / Covers.H;
-        float x = xOf(offset);
+        float w = h * covers.aspect(items.get(i));
+        float x = xAt(i);
         float bottom = getHeight() * .06f + centerHeight() - (1 - near) * Ui.dp(getContext(), 8);
         float top = bottom - h;
         card.set(x - w / 2, top, x + w / 2, bottom);
