@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, lumina ]
   workflow_dispatch: {}
 
 permissions:
@@ -60,11 +60,11 @@ jobs:
       - name: Publicar como Release descargable
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.7.0
-          name: Lumina v1.7.0
+          tag_name: v1.8.0
+          name: Lumina v1.8.0
           body: |
             Descarga lumina.apk y ábrelo en el teléfono para instalar (APK de depuración,
-            generado automáticamente desde este cambio en main).
+            generado automáticamente desde este cambio en la rama lumina).
 
             ${{ steps.changelog.outputs.message }}
           files: lumina.apk

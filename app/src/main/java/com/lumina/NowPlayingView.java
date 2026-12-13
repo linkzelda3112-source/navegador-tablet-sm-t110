@@ -32,6 +32,7 @@ final class NowPlayingView extends FrameLayout {
         void onCover();
         void onLike();
         void onLove();
+        void onVolume();
     }
 
     /** La portada, con una sombra suave que la hace flotar y un latido al pausar/reanudar. */
@@ -120,6 +121,13 @@ final class NowPlayingView extends FrameLayout {
         imgBtn.setFrac(0.5f);
         imgBtn.setOnClickListener(v -> cb.onCover());
         top.addView(imgBtn, new LayoutParams(Ui.dpi(52), Ui.dpi(52), Gravity.END | Gravity.CENTER_VERTICAL));
+        IconView volBtn = new IconView(c, Icons.VOLUME, Ui.DK_TEXT);
+        volBtn.setFrac(0.55f);
+        volBtn.setContentDescription("Volumen");
+        volBtn.setOnClickListener(v -> cb.onVolume());
+        LayoutParams vlp = new LayoutParams(Ui.dpi(52), Ui.dpi(52), Gravity.END | Gravity.CENTER_VERTICAL);
+        vlp.setMarginEnd(Ui.dpi(50));
+        top.addView(volBtn, vlp);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dpi(60));
         tlp.setMargins(Ui.dpi(12), Ui.dpi(4), Ui.dpi(12), 0);
         col.addView(top, tlp);

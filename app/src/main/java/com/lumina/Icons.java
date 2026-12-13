@@ -12,7 +12,7 @@ final class Icons {
     static final int PLAY = 0, PAUSE = 1, NEXT = 2, PREV = 3, SHUFFLE = 4, REPEAT = 5, REPEAT_ONE = 6,
             SEARCH = 7, FOLDER = 8, CLOSE = 9, CHEVRON_DOWN = 10, NOTE = 11, PLUS = 12, TRASH = 13,
             PHONE = 14, CHECK = 15, BACK = 16, REFRESH = 17, IMAGE = 18, PALETTE = 19,
-            HEART = 20, HEART_FILLED = 21, THUMB = 22, THUMB_FILLED = 23, TRENDING = 24, CLOCK = 25, LOCK = 26;
+            HEART = 20, HEART_FILLED = 21, THUMB = 22, THUMB_FILLED = 23, TRENDING = 24, CLOCK = 25, LOCK = 26, VOLUME = 27;
 
     private static final Path path = new Path();
     private static final RectF rf = new RectF();
@@ -319,6 +319,25 @@ final class Icons {
                 c.drawCircle(0f, 0f, 0.36f * s, p);
                 c.drawLine(0f, 0f, 0f, -0.2f * s, p);
                 c.drawLine(0f, 0f, 0.15f * s, 0.1f * s, p);
+                break;
+            }
+            case VOLUME: {
+                fill(p, color);
+                path.reset();
+                path.moveTo(-0.34f * s, -0.12f * s);
+                path.lineTo(-0.2f * s, -0.12f * s);
+                path.lineTo(0f, -0.3f * s);
+                path.lineTo(0f, 0.3f * s);
+                path.lineTo(-0.2f * s, 0.12f * s);
+                path.lineTo(-0.34f * s, 0.12f * s);
+                path.close();
+                c.drawPath(path, p);
+                stroke(p, color, sw);
+                c.drawPath(path, p);
+                rf.set(-0.14f * s, -0.16f * s, 0.18f * s, 0.16f * s);
+                c.drawArc(rf, -55f, 110f, false, p);
+                rf.set(-0.24f * s, -0.31f * s, 0.36f * s, 0.31f * s);
+                c.drawArc(rf, -55f, 110f, false, p);
                 break;
             }
             default:

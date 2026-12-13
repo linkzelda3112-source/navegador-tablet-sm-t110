@@ -401,6 +401,7 @@ public class MainActivity extends Activity implements Library.Listener, MusicSer
             @Override public void onCover() { openCoverSheet(); }
             @Override public void onLike() { rate(1); }
             @Override public void onLove() { rate(2); }
+            @Override public void onVolume() { if (svc != null) new VolumeSheet(MainActivity.this, svc).show(); }
         });
         now.setVisibility(View.GONE);
         root.addView(now, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));

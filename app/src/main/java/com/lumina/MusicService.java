@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
+import android.database.ContentObserver;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Icon;
 import android.media.AudioAttributes;
@@ -17,6 +18,7 @@ import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.MediaPlayer;
+import android.media.audiofx.LoudnessEnhancer;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Binder;
@@ -25,6 +27,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.provider.Settings;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -62,6 +65,9 @@ public class MusicService extends Service implements MediaPlayer.OnPreparedListe
     private NotificationManager nm;
     private AudioFocusRequest focusReq;
     private boolean hasFocus, resumeOnFocus, noisyRegistered;
+    private LoudnessEnhancer enhancer;
+    private int boost; // porcentaje extra sobre el 100 %, de 0 a 200
+    private ContentObserver volumeWatcher;
     private String artKey = "";
     private Bitmap notifArt;
 
@@ -93,6 +99,70 @@ public class MusicService extends Service implements MediaPlayer.OnPreparedListe
             @Override public void onStop() { pause(); }
         });
         session.setActive(true);
+
+        boost = getSharedPreferences("lumina_audio", MODE_PRIVATE).getInt("boost", 0);
+        // si bajas el volumen con los botones del teléfono, el extra se apaga
+        volumeWatcher = new ContentObserver(main) {
+            @Override public void onChange(boolean self) {
+                if (boost > 0 && am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        < am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)) setBoost(0);
+            }
+        };
+        getContentResolver().registerContentObserver(Settings.System.CONTENT_URI, true, volumeWatcher);
+    }
+
+    // ------------------------------------------------------- volumen de más de 100 %
+
+    /** Volumen total en porcentaje: hasta 100 es el del teléfono; más arriba se amplifica. */
+    int getVolumePercent() {
+        int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        int v = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+        if (boost > 0 && v >= max) return 100 + boost;
+        return Math.round(v * 100f / Math.max(1, max));
+    }
+
+    /** Devuelve false si el teléfono no dejó pasar del 100 %. */
+    boolean setVolumePercent(int pct) {
+        pct = Math.max(0, Math.min(300, pct));
+        int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        int target = Math.round(Math.min(100, pct) * max / 100f);
+        if (pct <= 100) setBoost(0);
+        try {
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, target, pct > 100 ? AudioManager.FLAG_SHOW_UI : 0);
+        } catch (Throwable ignored) { }
+        if (pct <= 100) return true;
+        // con audífonos Android puede frenar el volumen hasta que aceptes su aviso
+        if (am.getStreamVolume(AudioManager.STREAM_MUSIC) < max) return false;
+        setBoost(pct - 100);
+        return mp == null || !prepared || enhancer != null;
+    }
+
+    private void setBoost(int extra) {
+        boost = extra;
+        getSharedPreferences("lumina_audio", MODE_PRIVATE).edit().putInt("boost", extra).apply();
+        applyBoost();
+    }
+
+    private void applyBoost() {
+        if (mp == null || !prepared) return;
+        try {
+            if (boost <= 0) {
+                if (enhancer != null) enhancer.setEnabled(false);
+                return;
+            }
+            if (enhancer == null) enhancer = new LoudnessEnhancer(mp.getAudioSessionId());
+            enhancer.setTargetGain(boost * 8); // en milibelios: 200 % = +8 dB, 300 % = +16 dB
+            enhancer.setEnabled(true);
+        } catch (Throwable t) {
+            releaseEnhancer();
+        }
+    }
+
+    private void releaseEnhancer() {
+        if (enhancer != null) {
+            try { enhancer.release(); } catch (Throwable ignored) { }
+            enhancer = null;
+        }
     }
 
     @Override
@@ -120,6 +190,7 @@ public class MusicService extends Service implements MediaPlayer.OnPreparedListe
     public void onDestroy() {
         releasePlayer();
         abandonFocus();
+        getContentResolver().unregisterContentObserver(volumeWatcher);
         try { session.setActive(false); session.release(); } catch (Throwable ignored) { }
         super.onDestroy();
     }
@@ -227,6 +298,7 @@ public class MusicService extends Service implements MediaPlayer.OnPreparedListe
     // --------------------------------------------------------------- reproducción
 
     private void releasePlayer() {
+        releaseEnhancer();
         if (mp != null) {
             try { mp.reset(); } catch (Throwable ignored) { }
             try { mp.release(); } catch (Throwable ignored) { }
@@ -263,6 +335,7 @@ public class MusicService extends Service implements MediaPlayer.OnPreparedListe
     @Override
     public void onPrepared(MediaPlayer m) {
         prepared = true;
+        applyBoost();
         if (wantPlay) {
             if (requestFocus()) {
                 m.start();
