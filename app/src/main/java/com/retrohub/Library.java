@@ -147,8 +147,9 @@ final class Library {
                 if (c > 0) crcs.add(c);
             }
             // la BIOS de Neo Geo con otro nombre (trae sp-s2.sp1 o similares)
-            if ((names.contains("sp-s2.sp1") || names.contains("sp-s.sp1") || names.contains("sp-u2.sp1"))
-                    && names.contains("000-lo.lo")) {
+            if (((names.contains("sp-s2.sp1") || names.contains("sp-s.sp1") || names.contains("sp-u2.sp1"))
+                    && names.contains("000-lo.lo"))
+                    || (names.contains("neo-geo.rom") && names.contains("ng-lo.rom"))) {
                 if (neoBios == null) neoBios = f;
                 return null;
             }
@@ -207,8 +208,8 @@ final class Library {
             if (near.exists()) neoBios = near;
         }
         if (neoBios != null && neoBios.exists()
-                && (!bios.exists() || bios.length() != neoBios.length())) {
-            copy(new java.io.FileInputStream(neoBios), bios);
+                && (!bios.exists() || bios.lastModified() < neoBios.lastModified())) {
+            installBios(neoBios, bios);
         }
         if (!bios.exists()) throw new Exception("Falta la BIOS de Neo Geo (neogeo.zip). Toca X Agregar y elige ese archivo, o ponlo en la misma carpeta que los juegos.");
         NeoDb.Entry e = NeoDb.get(ctx).games.get(g.neoId);
@@ -229,6 +230,58 @@ final class Library {
             }
         }
         return g.file;
+    }
+
+    /**
+     * Deja la BIOS como la pide el nucleo. Si el zip trae los nombres antiguos (neo-geo.rom, ng-lo.rom,
+     * ng-sfix.rom, ng-sm1.rom) se renombran a los actuales (sp-s2.sp1, 000-lo.lo, sfix.sfix, sm1.sm1).
+     */
+    private void installBios(File src, File dst) throws Exception {
+        String[][] map = {{"neo-geo.rom", "sp-s2.sp1"}, {"ng-lo.rom", "000-lo.lo"},
+                {"ng-sfix.rom", "sfix.sfix"}, {"ng-sm1.rom", "sm1.sm1"}};
+        ZipFile z = new ZipFile(src);
+        try {
+            boolean legacy = false;
+            for (String[] m : map) if (z.getEntry(m[0]) != null) legacy = true;
+            if (!legacy) {
+                copy(new java.io.FileInputStream(src), dst);
+                return;
+            }
+            File tmp = new File(dst.getPath() + ".part");
+            java.util.zip.ZipOutputStream zo = new java.util.zip.ZipOutputStream(new FileOutputStream(tmp));
+            try {
+                Enumeration<? extends ZipEntry> en = z.entries();
+                while (en.hasMoreElements()) {
+                    ZipEntry e = en.nextElement();
+                    if (e.isDirectory()) continue;
+                    String name = e.getName();
+                    String lower = name.toLowerCase();
+                    for (String[] m : map) if (lower.equals(m[0])) name = m[1];
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    InputStream in = z.getInputStream(e);
+                    byte[] buf = new byte[32 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                    in.close();
+                    byte[] data = bo.toByteArray();
+                    // la tabla de zoom (000-lo.lo) mide 64 KB; si viene duplicada a 128 KB se deja una copia
+                    if (name.equals("000-lo.lo") && data.length == 131072) {
+                        boolean same = true;
+                        for (int i = 0; i < 65536 && same; i++) same = data[i] == data[i + 65536];
+                        if (same) data = java.util.Arrays.copyOf(data, 65536);
+                    }
+                    zo.putNextEntry(new ZipEntry(name));
+                    zo.write(data);
+                    zo.closeEntry();
+                }
+            } finally {
+                zo.close();
+            }
+            if (dst.exists()) dst.delete();
+            if (!tmp.renameTo(dst)) throw new Exception("No se pudo preparar la BIOS");
+        } finally {
+            z.close();
+        }
     }
 
     /** Copia un juego elegido con el selector de archivos a la carpeta propia de la app. */
