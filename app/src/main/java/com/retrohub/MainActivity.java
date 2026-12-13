@@ -519,7 +519,7 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
                 }
                 File f = items.get(which - (up ? 1 : 0));
                 if (f.isDirectory()) browse(f, cover);
-                else if (cover != null) setCover(cover, f);
+                else if (cover != null) previewCover(cover, f, dir);
                 else importFile(f);
             }
         });
@@ -558,6 +558,51 @@ public class MainActivity extends Activity implements Carousel.Listener, Covers.
     private void pickImage() {
         if (coverTarget == null) return;
         browse(android.os.Environment.getExternalStorageDirectory(), coverTarget);
+    }
+
+    /** Muestra como quedaria la caratula antes de ponerla. */
+    private void previewCover(final Game g, final File img, final File dir) {
+        android.graphics.Bitmap bmp = null;
+        try {
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(img.getPath(), o);
+            int sample = 1;
+            while (o.outWidth / (sample * 2) >= 600 && o.outHeight / (sample * 2) >= 800) sample *= 2;
+            o = new android.graphics.BitmapFactory.Options();
+            o.inSampleSize = sample;
+            bmp = android.graphics.BitmapFactory.decodeFile(img.getPath(), o);
+        } catch (Throwable ignored) {
+        }
+        if (bmp == null) {
+            Toast.makeText(this, "No se pudo leer la imagen", Toast.LENGTH_SHORT).show();
+            browse(dir, g);
+            return;
+        }
+        android.widget.ImageView v = new android.widget.ImageView(this);
+        v.setImageBitmap(bmp);
+        v.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);   // asi se ve en la tarjeta
+        int w = Ui.dpi(this, 160), h = Ui.dpi(this, 224);
+        LinearLayout box = new LinearLayout(this);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(0, Ui.dpi(this, 12), 0, Ui.dpi(this, 12));
+        box.addView(v, new LinearLayout.LayoutParams(w, h));
+        new AlertDialog.Builder(this)
+                .setTitle(img.getName())
+                .setView(box)
+                .setPositiveButton("PONER", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        setCover(g, img);
+                    }
+                })
+                .setNegativeButton("ELEGIR OTRA", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        browse(dir, g);
+                    }
+                })
+                .show();
     }
 
     private void setCover(final Game g, final File img) {
