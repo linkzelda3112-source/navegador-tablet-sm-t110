@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [ safari-foto ]
+    branches: [ cubimundo ]
   workflow_dispatch: {}
 
 permissions:
@@ -25,13 +25,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ci.keystore
-          key: safarifoto-keystore-v1
+          key: cubimundo-keystore-v1
 
       - name: Crear la firma (solo la primera vez)
         if: steps.key.outputs.cache-hit != 'true'
         run: |
           keytool -genkeypair -keystore ci.keystore -storetype PKCS12 -storepass android -keypass android \
-            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Safari Foto"
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Cubimundo"
 
       - name: Compilar APK de depuración
         run: |
@@ -45,7 +45,7 @@ jobs:
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BUILD_TOOLS/aapt" dump badging "$APK" | head -4
           "$BUILD_TOOLS/apksigner" verify "$APK"
-          cp "$APK" SafariFoto.apk
+          cp "$APK" Cubimundo.apk
 
       - name: Preparar el changelog
         id: changelog
@@ -60,14 +60,14 @@ jobs:
       - name: Publicar como Release descargable
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: safari-${{ github.run_number }}
-          name: Safari Foto 1.0.0 (build ${{ github.run_number }})
+          tag_name: cubimundo-${{ github.run_number }}
+          name: Cubimundo 1.0.0 (build ${{ github.run_number }})
           body: |
-            Descarga SafariFoto.apk e instalalo en la tablet (Android 4.2 o superior).
-            Juego de fotografia de criaturas originales en 3D de pocos poligonos.
+            Descarga Cubimundo.apk e instalalo en la tablet (Android 4.2 o superior).
+            Juego 3D de bloques: parkour, carrera de monedas contra bots y modo construir.
 
             ${{ steps.changelog.outputs.message }}
-          files: SafariFoto.apk
+          files: Cubimundo.apk
           make_latest: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

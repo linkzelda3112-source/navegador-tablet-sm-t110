@@ -20,14 +20,15 @@
         </activity>
 
         <activity
-            android:name=".RunActivity"
+            android:name=".PlayActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:screenOrientation="sensorLandscape" />
 
         <activity
-            android:name=".AlbumActivity"
+            android:name=".AvatarActivity"
             android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"
             android:screenOrientation="sensorLandscape" />
     </application>
 </manifest>
