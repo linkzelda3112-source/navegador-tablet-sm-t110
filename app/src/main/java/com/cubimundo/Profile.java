@@ -15,12 +15,15 @@ final class Profile {
     void addCoins(int n) { p.edit().putInt("coins", coins() + n).apply(); }
 
     Look look() {
-        return new Look(p.getInt("skin", 0), p.getInt("shirt", 0), p.getInt("pants", 0), p.getInt("hat", 0));
+        Look l = new Look(p.getInt("skin", 0), p.getInt("shirt", 0), p.getInt("pants", 0), p.getInt("hat", 0));
+        l.face = p.getInt("face", 0);
+        return l;
     }
 
     void save(Look l) {
         p.edit().putInt("skin", l.skin).putInt("shirt", l.shirt)
-                .putInt("pants", l.pants).putInt("hat", l.hat).apply();
+                .putInt("pants", l.pants).putInt("hat", l.hat)
+                .putInt("face", l.face).apply();
     }
 
     boolean owns(int hat) { return hat == 0 || p.getBoolean("hat" + hat, false); }

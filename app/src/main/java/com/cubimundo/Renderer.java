@@ -29,9 +29,10 @@ final class Renderer implements GLSurfaceView.Renderer, Scene.Painter {
     private final Listener listener;
     private final Camera cam = new Camera();
     private final Geo geo = new Geo();
-    private final float[] model = new float[16], mvp = new float[16];
-    private final int[] vbo = new int[3];       // fijo, bloques, cubo unidad
-    private final int[] count = new int[3];
+    private final float[] mvp = new float[16];
+    private final int[] vbo = new int[4];       // fijo, bloques, cubo, cabeza
+    private final int[] count = new int[4];
+    private int bound;
     private int aPos, aCol, uMvp, uTint, uSky;
     private float aspect = 1.6f, camY, spin;
     private long last;
@@ -60,10 +61,13 @@ final class Renderer implements GLSurfaceView.Renderer, Scene.Painter {
         GLES20.glEnableVertexAttribArray(aPos);
         GLES20.glEnableVertexAttribArray(aCol);
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);
-        GLES20.glGenBuffers(3, vbo, 0);
+        GLES20.glGenBuffers(4, vbo, 0);
         geo.clear();
         geo.box(-0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f, 0xFFFFFF);
         upload(2);
+        geo.clear();
+        geo.head();
+        upload(3);
         if (game != null) {
             Scene.staticWorld(game.world, geo);
             upload(0);
@@ -89,6 +93,7 @@ final class Renderer implements GLSurfaceView.Renderer, Scene.Painter {
     }
 
     private void bind(int i) {
+        bound = i;
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo[i]);
         GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 24, 0);
         GLES20.glVertexAttribPointer(aCol, 3, GLES20.GL_FLOAT, false, 24, 12);
@@ -174,15 +179,12 @@ final class Renderer implements GLSurfaceView.Renderer, Scene.Painter {
     }
 
     @Override
-    public void cube(float x, float y, float z, float sx, float sy, float sz, float yaw, int rgb) {
-        float s = (float) Math.sin(yaw), c = (float) Math.cos(yaw);
-        model[0] = c * sx;  model[1] = 0;  model[2] = -s * sx; model[3] = 0;
-        model[4] = 0;       model[5] = sy; model[6] = 0;       model[7] = 0;
-        model[8] = s * sz;  model[9] = 0;  model[10] = c * sz; model[11] = 0;
-        model[12] = x;      model[13] = y; model[14] = z;      model[15] = 1;
+    public void draw(int shape, float[] model, int rgb) {
+        int i = shape == Scene.HEAD ? 3 : 2;
+        if (i != bound) bind(i);
         M4.mul(mvp, cam.vp, model);
         GLES20.glUniformMatrix4fv(uMvp, 1, false, mvp, 0);
         GLES20.glUniform3f(uTint, ((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f);
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, count[2]);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, count[i]);
     }
 }

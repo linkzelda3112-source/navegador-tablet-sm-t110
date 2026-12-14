@@ -61,7 +61,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: cubimundo-${{ github.run_number }}
-          name: Cubimundo 1.0.0 (build ${{ github.run_number }})
+          name: Cubimundo 1.1.0 (build ${{ github.run_number }})
           body: |
             Descarga Cubimundo.apk e instalalo en la tablet (Android 4.2 o superior).
             Juego 3D de bloques: parkour, carrera de monedas contra bots y modo construir.

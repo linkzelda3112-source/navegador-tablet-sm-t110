@@ -47,6 +47,12 @@ public class AvatarActivity extends Activity {
                 profile.save(saved);
             }
         });
+        button(side, "Cambiar cara", 0xFF16A085, new View.OnClickListener() {
+            public void onClick(View v) {
+                body.look.face = saved.face = (saved.face + 1) % Look.FACES;
+                profile.save(saved);
+            }
+        });
         button(side, "Cambiar playera", 0xFF2980B9, new View.OnClickListener() {
             public void onClick(View v) {
                 body.look.shirt = saved.shirt = (saved.shirt + 1) % Look.SHIRT.length;
@@ -100,7 +106,7 @@ public class AvatarActivity extends Activity {
         Ui.style(b, color);
         b.setOnClickListener(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 0, 1);
-        lp.topMargin = 10;
+        lp.topMargin = 6;
         parent.addView(b, lp);
         return b;
     }

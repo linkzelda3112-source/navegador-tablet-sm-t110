@@ -8,7 +8,8 @@ final class Look {
     static final String[] HATS = {"Sin sombrero", "Gorra", "Sombrero de copa", "Audífonos", "Cuernos", "Corona"};
     static final int[] HAT_PRICE = {0, 40, 80, 150, 250, 500};
 
-    int skin, shirt, pants, hat;
+    int skin, shirt, pants, hat, face;
+    static final int FACES = 4;
 
     Look(int skin, int shirt, int pants, int hat) {
         this.skin = skin;
@@ -18,6 +19,8 @@ final class Look {
     }
 
     static Look bot(int i) {
-        return new Look(i == 1 ? 2 : i, 1 + i * 2, 2 + i, i == 0 ? 1 : i == 1 ? 2 : 4);
+        Look l = new Look(i == 1 ? 2 : i, 1 + i * 2, 2 + i, i == 0 ? 1 : i == 1 ? 2 : 4);
+        l.face = i + 1;
+        return l;
     }
 }
