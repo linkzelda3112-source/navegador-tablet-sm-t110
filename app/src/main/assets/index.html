@@ -2,86 +2,16 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<meta name="theme-color" content="#0a1117">
-<title>Sendero del Errante</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Cartas Arcanas</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="app">
-
-  <header id="hud">
-    <div class="hprow">
-      <div id="hpbar"><div id="hpfill"></div><div id="hptext">HP: 0 / 0</div></div>
-      <div id="coins"><i class="coin"></i><span id="coinn">0</span></div>
-    </div>
-    <div id="mpbar"><div id="mpfill"></div><div id="mptext">MP: 0 / 0</div></div>
-    <div id="xpbar"><div id="xpfill"></div><span id="xplabel">EXP</span></div>
-  </header>
-
-  <section id="stage">
-    <canvas id="cv"></canvas>
-    <div id="zonebanner">ZONA 1</div>
-    <div id="turnbadge" hidden></div>
-  </section>
-
-  <section id="map" class="busy">
-    <svg id="lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
-    <div id="nodes"></div>
-  </section>
-
-  <section id="controls">
-    <div id="skills">
-      <button class="skill" id="sk0" style="--c:#ff8a3d" aria-label="Corte Ígneo">
-        <span><img data-ico="fire" alt=""></span>
-        <em></em><label>CORTE ÍGNEO</label>
-      </button>
-      <button class="skill" id="sk1" style="--c:#52d273" aria-label="Curación">
-        <span><img data-ico="heal" alt=""></span>
-        <em></em><label>CURACIÓN</label>
-      </button>
-      <button class="skill" id="sk2" style="--c:#6fb6ff" aria-label="Tormenta">
-        <span><img data-ico="storm" alt=""></span>
-        <em></em><label>TORMENTA</label>
-      </button>
-    </div>
-    <div id="atkrow">
-      <button id="atk">
-        <img data-ico="bolt" alt="">
-        <span><b>ATACAR</b><small id="atksub">+2 MP</small></span>
-      </button>
-      <button id="def">
-        <img data-ico="shield" alt="">
-        <span><b>DEFENDER</b><small>+4 MP</small></span>
-      </button>
-      <div id="combo"><small>RACHA</small><b id="combon">x0</b></div>
-    </div>
-  </section>
-
-  <nav id="tabs">
-    <button data-tab="hero">Héroe</button>
-    <button data-tab="inv">Inventario</button>
-    <button data-tab="talents">Talentos</button>
-    <button data-tab="shop">Tienda</button>
-  </nav>
-
-  <div id="sheet" hidden>
-    <div class="sheetcard">
-      <header><h2 id="sheettitle"></h2><button id="sheetclose" aria-label="Cerrar">Cerrar</button></header>
-      <div id="sheetbody"></div>
-    </div>
-  </div>
-
-  <div id="modal" hidden>
-    <div class="modalcard">
-      <h2 id="mtitle"></h2>
-      <div id="mbody"></div>
-      <div id="mbtns"></div>
-    </div>
-  </div>
-
-</div>
+<div id="app"></div>
+<script src="cards.js"></script>
 <script src="art.js"></script>
-<script src="game.js"></script>
+<script src="cardview.js"></script>
+<script src="engine.js"></script>
+<script src="ui.js"></script>
 </body>
 </html>

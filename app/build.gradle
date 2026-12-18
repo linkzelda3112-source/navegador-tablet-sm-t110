@@ -3,11 +3,11 @@ plugins {
 }
 
 android {
-    namespace 'com.senderoerrante'
+    namespace 'com.cartasarcanas'
     compileSdk 35
 
     defaultConfig {
-        applicationId "com.senderoerrante"
+        applicationId "com.cartasarcanas"
         minSdk 24
         targetSdk 35
         versionCode 1
@@ -27,5 +27,6 @@ android {
 }
 
 dependencies {
-    // Sin librerías externas: el juego es HTML5 puro dentro de un WebView (app/src/main/assets).
+    // Lector de QR (cámara + decodificador ZXing). El juego en sí es HTML5 puro en app/src/main/assets.
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
 }

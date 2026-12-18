@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Cartas Arcanas - hojas imprimibles</title>
+<link rel="stylesheet" href="../app/src/main/assets/style.css">
+<style>
+  @page { size: A4; margin: 0; }
+  html, body { background: #fff; overflow: visible; height: auto; color: #222; }
+  .page { width: 210mm; height: 297mm; position: relative; page-break-after: always; break-after: page; background: #fff; overflow: hidden; }
+  .grid3 { position: absolute; left: 10.5mm; top: 16.5mm; display: grid; grid-template-columns: repeat(3, 63mm); grid-template-rows: repeat(3, 88mm); }
+  .grid3 .card { box-shadow: none; }
+  .card.r-legendaria::after { display: none; }
+  .tick { position: absolute; background: #999; }
+  .cap { position: absolute; left: 0; right: 0; bottom: 5mm; text-align: center; font: 8pt system-ui, sans-serif; color: #777; }
+  .cap2 { position: absolute; left: 0; right: 0; top: 5mm; text-align: center; font: 8pt system-ui, sans-serif; color: #777; }
+</style></head>
+<body>
+<script src="../app/src/main/assets/cards.js"></script>
+<script src="../app/src/main/assets/art.js"></script>
+<script src="../app/src/main/assets/cardview.js"></script>
+<script src="qrdata.js"></script>
+<script>
+  const U = 96 / 25.4; // px por mm
+  const list = Cards.PRINTABLE, per = 9, pages = Math.ceil(list.length / per);
+  for (let p = 0; p < pages; p++) {
+    const page = document.createElement('div'); page.className = 'page';
+    const grid = document.createElement('div'); grid.className = 'grid3';
+    list.slice(p * per, (p + 1) * per).forEach(function (c) { grid.appendChild(CardView.make(c, { u: U, qr: QRDATA[c.id] })); });
+    page.appendChild(grid);
+    // Marcas de corte en los márgenes
+    for (let i = 0; i <= 3; i++) {
+      [[10.5 + i * 63, 'v'], [16.5 + i * 88, 'h']].forEach(function (m) {
+        const a = document.createElement('div'); a.className = 'tick';
+        const b = document.createElement('div'); b.className = 'tick';
+        if (m[1] === 'v') { a.style.cssText = 'left:' + m[0] + 'mm;top:8mm;width:.2mm;height:6mm'; b.style.cssText = 'left:' + m[0] + 'mm;top:' + (297 - 14) + 'mm;width:.2mm;height:6mm'; }
+        else { a.style.cssText = 'top:' + m[0] + 'mm;left:3mm;height:.2mm;width:6mm'; b.style.cssText = 'top:' + m[0] + 'mm;left:' + (210 - 9) + 'mm;height:.2mm;width:6mm'; }
+        page.appendChild(a); page.appendChild(b);
+      });
+    }
+    const cap = document.createElement('div'); cap.className = 'cap';
+    cap.textContent = 'Cartas Arcanas · hoja ' + (p + 1) + ' de ' + pages + ' · imprime al 100 % (sin ajustar a la página) y recorta por las marcas · escanea el QR desde la app';
+    page.appendChild(cap);
+    document.body.appendChild(page);
+  }
+  document.title = 'listo';
+</script>
+</body></html>

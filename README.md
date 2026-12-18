@@ -1,35 +1,23 @@
-# Sendero del Errante
+# Cartas Arcanas
 
-Roguelite RPG **por turnos** vertical en pixel art para Android. Tú eliges el camino y cada combate se
-resuelve turno a turno. Sin internet, sin cuentas, sin librerías externas.
+Juego de cartas coleccionables (tipo JCC) para Android, con criaturas originales y **cartas reales con código QR**:
+imprimes las cartas, las escaneas con la cámara del teléfono y entran a tu colección para armar tu mazo y jugar contra el rival.
 
-## Cómo se juega
+## Cartas reales
+- Imprime `cartas-imprimibles/cartas-arcanas-imprimibles.pdf` (4 hojas A4, 30 cartas, al 100 %) y recorta por las marcas.
+- En la app: **Escanear carta real** → apunta al QR. Cada carta se puede tener hasta 4 veces.
+- Las energías básicas son ilimitadas y no se imprimen.
+- Sin cámara: se puede escribir el código impreso bajo el QR (formato `CA1-C01-XXXX`).
 
-- **Rutas**: antes de cada tramo el camino se divide en 2 o 3 opciones. Combate, Élite (reliquia),
-  Fogata (curar, recuperar MP o afilar el arma), Evento (decisión con riesgo), Tesoro y, en la etapa 20, el Jefe de zona.
-- **Combate por turnos**: en tu turno eliges una acción y después actúan los enemigos. Toca un enemigo para
-  elegirlo como objetivo (un segundo toque ataca).
-  - **Atacar**: golpe básico, +2 MP.
-  - **Defender**: reduce el daño del turno enemigo, +4 MP. Si un enemigo brilla en rojo prepara un golpe fuerte:
-    al defender lo reduces mucho y contraatacas.
-  - **Habilidades** (cuestan MP): Corte Ígneo (daño a todos y quemadura), Curación y Tormenta (rayos que aturden).
-  - Los objetos también gastan turno. La velocidad da probabilidad de turno extra. La racha sube con cada acción
-    y aumenta el daño hasta que recibes un golpe fuerte.
-- **Jefe**: el Coloso de Roca, una roca agrietada con lava, te espera en una sala con arcos.
-- **Subir de nivel**: el juego se pausa y eliges 1 de 3 mejoras (comunes, raras y épicas).
-- **Entre partidas**: las monedas se gastan en Talentos (vida, fuerza, agilidad, suerte) y en la Tienda.
-  Monedas, talentos y récord se guardan en el teléfono.
-- 4 zonas con jefe propio: Bosque Sombrío, Ruinas Olvidadas, Pantano Maldito y Cumbre Helada. Después el ciclo
-  se repite con enemigos más duros.
+## Reglas
+Mazo de 20 cartas · gana quien consiga 3 puntos de KO (las legendarias valen 2) o deje al rival sin criaturas/cartas.
+Por turno: robar 1, unir 1 energía, evolucionar, 1 entrenador, retirarse una vez y atacar (termina el turno).
+Cinco tipos con debilidad ×2: Fuego → Agua → Rayo → Sombra → Planta → Fuego (cada uno sufre doble daño del que lo precede).
 
 ## Estructura
+- `app/src/main/assets/` — el juego en HTML5 (`engine.js` reglas e IA, `cards.js` catálogo, `art.js` arte por código, `ui.js` pantallas).
+- `app/src/main/java/` — envoltorio Android: WebView + lector de QR (ZXing).
+- `tools/` — `test-engine.js` (partidas simuladas), `make_qr.py` + `render_print.js` (regeneran las hojas imprimibles).
+- `.github/workflows/build.yml` — compila el APK y lo publica en Releases al subir a la rama `cartas-arcanas`.
 
-- `app/src/main/assets/` el juego completo en HTML5: `index.html`, `style.css`, `art.js` (todo el arte es pixel art
-  dibujado por código: sprites, fondos con tramado, íconos) y `game.js` (reglas, combate, rutas, guardado).
-- `app/src/main/java/com/senderoerrante/MainActivity.java` WebView a pantalla completa, en vertical.
-- Para probarlo en el navegador, abre `app/src/main/assets/index.html`.
-
-## APK
-
-Cada push a `main` compila el APK con GitHub Actions y lo publica en **Releases**
-(`sendero-del-errante.apk`). Android 7+ · vertical.
+Regenerar las hojas: `python3 tools/make_qr.py && node tools/render_print.js`.
