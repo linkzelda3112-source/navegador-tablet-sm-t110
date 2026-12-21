@@ -3,85 +3,105 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<meta name="theme-color" content="#0a1117">
-<title>Sendero del Errante</title>
+<meta name="theme-color" content="#0e0620">
+<title>Circo Bermellón</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="app">
 
-  <header id="hud">
-    <div class="hprow">
-      <div id="hpbar"><div id="hpfill"></div><div id="hptext">HP: 0 / 0</div></div>
-      <div id="coins"><i class="coin"></i><span id="coinn">0</span></div>
+  <header id="top">
+    <h1>Circo Bermellón</h1>
+    <div id="stats" aria-live="off">
+      <span id="stGen">Generación 1</span>
+      <span id="stPop">0 esferas</span>
     </div>
-    <div id="mpbar"><div id="mpfill"></div><div id="mptext">MP: 0 / 0</div></div>
-    <div id="xpbar"><div id="xpfill"></div><span id="xplabel">EXP</span></div>
+    <button id="gear" aria-label="Opciones">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>
+    </button>
   </header>
 
-  <section id="stage">
-    <canvas id="cv"></canvas>
-    <div id="zonebanner">ZONA 1</div>
-    <div id="turnbadge" hidden></div>
-  </section>
+  <main id="views">
 
-  <section id="map" class="busy">
-    <svg id="lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
-    <div id="nodes"></div>
-  </section>
+    <section id="vStage" class="view on">
+      <div class="marquee">
+        <canvas id="stage"></canvas>
+        <div id="advTag" class="advtag"><b id="advName">Función libre</b><span id="advTime"></span></div>
+        <div id="away" hidden>
+          <p id="awayText">Maese Rubí sigue con la función mientras no mirabas…</p>
+          <div class="bar"><i id="awayBar"></i></div>
+        </div>
+      </div>
+      <div id="speed" role="group" aria-label="Velocidad">
+        <button data-s="0" aria-label="Pausa">❚❚</button>
+        <button data-s="1" class="on">×1</button>
+        <button data-s="4">×4</button>
+        <button data-s="16">×16</button>
+        <button data-s="64">×64</button>
+      </div>
+      <div id="host">
+        <canvas id="hostCv" width="240" height="240"></canvas>
+        <div id="bubble"><p id="say"></p></div>
+      </div>
+    </section>
 
-  <section id="controls">
-    <div id="skills">
-      <button class="skill" id="sk0" style="--c:#ff8a3d" aria-label="Corte Ígneo">
-        <span><img data-ico="fire" alt=""></span>
-        <em></em><label>CORTE ÍGNEO</label>
-      </button>
-      <button class="skill" id="sk1" style="--c:#52d273" aria-label="Curación">
-        <span><img data-ico="heal" alt=""></span>
-        <em></em><label>CURACIÓN</label>
-      </button>
-      <button class="skill" id="sk2" style="--c:#6fb6ff" aria-label="Tormenta">
-        <span><img data-ico="storm" alt=""></span>
-        <em></em><label>TORMENTA</label>
-      </button>
-    </div>
-    <div id="atkrow">
-      <button id="atk">
-        <img data-ico="bolt" alt="">
-        <span><b>ATACAR</b><small id="atksub">+2 MP</small></span>
-      </button>
-      <button id="def">
-        <img data-ico="shield" alt="">
-        <span><b>DEFENDER</b><small>+4 MP</small></span>
-      </button>
-      <div id="combo"><small>RACHA</small><b id="combon">x0</b></div>
-    </div>
-  </section>
+    <section id="vTree" class="view">
+      <div class="vhead">
+        <h2>Árbol de generaciones</h2>
+        <p>Las últimas 14 generaciones. Las esferas oscuras ya no están. Toca una para ver sus genes.</p>
+      </div>
+      <div id="treeWrap"><canvas id="tree"></canvas></div>
+      <div id="card" hidden></div>
+    </section>
+
+    <section id="vCharts" class="view">
+      <div class="vhead">
+        <h2>Cómo ha cambiado la familia</h2>
+        <p>Cada punto es un momento de la función. Toca una gráfica para leer los valores.</p>
+      </div>
+      <div class="scroll">
+        <figure><figcaption>Esferas vivas</figcaption><canvas id="chPop"></canvas></figure>
+        <figure><figcaption>Generación más joven</figcaption><canvas id="chGen"></canvas></figure>
+        <figure>
+          <figcaption>Rasgos medios, de 0 a 100 % de su rango</figcaption>
+          <canvas id="chTr"></canvas>
+          <div id="legend"></div>
+        </figure>
+      </div>
+    </section>
+
+    <section id="vLog" class="view">
+      <div class="vhead"><h2>Diario del circo</h2></div>
+      <div class="scroll">
+        <h3>Salón de la fama</h3>
+        <div id="hof"></div>
+        <h3>Lo que ha pasado</h3>
+        <ol id="logList"></ol>
+      </div>
+    </section>
+
+  </main>
 
   <nav id="tabs">
-    <button data-tab="hero">Héroe</button>
-    <button data-tab="inv">Inventario</button>
-    <button data-tab="talents">Talentos</button>
-    <button data-tab="shop">Tienda</button>
+    <button data-v="vStage" class="on"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg><span>Función</span></button>
+    <button data-v="vTree"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="5" r="2.4"/><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="19" r="2.4"/><path d="M12 7.4v4.2M12 11.6L6 16.6M12 11.6l6 5"/></svg><span>Linaje</span></button>
+    <button data-v="vCharts"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18"/><path d="M5 16l4-5 4 3 6-8"/></svg><span>Gráficas</span></button>
+    <button data-v="vLog"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3V4z"/><path d="M9 9h6M9 13h6"/></svg><span>Diario</span></button>
   </nav>
 
   <div id="sheet" hidden>
-    <div class="sheetcard">
-      <header><h2 id="sheettitle"></h2><button id="sheetclose" aria-label="Cerrar">Cerrar</button></header>
-      <div id="sheetbody"></div>
+    <div class="sheetBox">
+      <h2>Opciones</h2>
+      <p>Maese Rubí dirige la función solo. Si quieres empezar de cero, puedes reiniciar el circo; se pierden las generaciones.</p>
+      <button id="reset" class="danger">Reiniciar el circo</button>
+      <button id="closeSheet">Cerrar</button>
     </div>
   </div>
-
-  <div id="modal" hidden>
-    <div class="modalcard">
-      <h2 id="mtitle"></h2>
-      <div id="mbody"></div>
-      <div id="mbtns"></div>
-    </div>
-  </div>
-
 </div>
-<script src="art.js"></script>
-<script src="game.js"></script>
+
+<script src="evo.js"></script>
+<script src="narr.js"></script>
+<script src="draw.js"></script>
+<script src="ui.js"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-package com.senderoerrante;
+package com.circobermellon;
 
 import android.app.Activity;
 import android.graphics.Color;
@@ -11,7 +11,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
-/** Muestra el juego (HTML5 en assets/) a pantalla completa y en vertical. */
+/** Muestra el circo (HTML5 en assets/) a pantalla completa y en vertical. */
 public class MainActivity extends Activity {
     private WebView web;
 
@@ -19,12 +19,13 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
+        // La pantalla se queda encendida: es una función para mirar sin tocar.
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        getWindow().setStatusBarColor(Color.parseColor("#0a1117"));
-        getWindow().setNavigationBarColor(Color.parseColor("#070d12"));
+        getWindow().setStatusBarColor(Color.parseColor("#0e0620"));
+        getWindow().setNavigationBarColor(Color.parseColor("#0e0620"));
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.parseColor("#0a1117"));
+        root.setBackgroundColor(Color.parseColor("#0e0620"));
         // En Android 15+ la app dibuja bajo las barras del sistema: se deja ese espacio libre.
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
@@ -33,13 +34,13 @@ public class MainActivity extends Activity {
         });
 
         web = new WebView(this);
-        web.setBackgroundColor(Color.parseColor("#060b10"));
+        web.setBackgroundColor(Color.parseColor("#0e0620"));
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
         web.setLongClickable(false);
         web.setHapticFeedbackEnabled(false);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);            // guarda monedas y talentos
+        s.setDomStorageEnabled(true);            // guarda el mundo, el linaje y el diario
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowContentAccess(false);
         s.setBuiltInZoomControls(false);
@@ -58,18 +59,12 @@ public class MainActivity extends Activity {
         setContentView(root);
         root.requestApplyInsets();
 
-        if (state != null) web.restoreState(state);
-        else web.loadUrl("file:///android_asset/index.html");
-    }
-
-    @Override
-    protected void onSaveInstanceState(Bundle out) {
-        super.onSaveInstanceState(out);
-        web.saveState(out);
+        web.loadUrl("file:///android_asset/index.html");
     }
 
     @Override
     protected void onPause() {
+        // Guarda el mundo antes de que Android congele la página.
         web.evaluateJavascript("window.__pause&&window.__pause()", null);
         web.onPause();
         super.onPause();
@@ -79,6 +74,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        // Al volver, el circo avanza lo que pasó mientras no mirabas.
         web.evaluateJavascript("window.__resume&&window.__resume()", null);
     }
 

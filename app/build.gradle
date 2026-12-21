@@ -3,11 +3,11 @@ plugins {
 }
 
 android {
-    namespace 'com.senderoerrante'
+    namespace 'com.circobermellon'
     compileSdk 35
 
     defaultConfig {
-        applicationId "com.senderoerrante"
+        applicationId "com.circobermellon"
         minSdk 24
         targetSdk 35
         versionCode 1
@@ -27,5 +27,5 @@ android {
 }
 
 dependencies {
-    // Sin librerías externas: el juego es HTML5 puro dentro de un WebView (app/src/main/assets).
+    // Sin librerías externas: el circo es HTML5 puro dentro de un WebView (app/src/main/assets).
 }

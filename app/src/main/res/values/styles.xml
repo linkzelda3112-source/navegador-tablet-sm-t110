@@ -3,6 +3,6 @@
     <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowBackground">@android:color/black</item>
-        <item name="android:colorAccent">#E6B84C</item>
+        <item name="android:colorAccent">#FFC83D</item>
     </style>
 </resources>
