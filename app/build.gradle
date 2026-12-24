@@ -3,20 +3,24 @@ plugins {
 }
 
 android {
-    namespace 'com.senderoerrante'
+    namespace 'com.modojuego'
     compileSdk 35
 
     defaultConfig {
-        applicationId "com.senderoerrante"
-        minSdk 24
-        targetSdk 35
+        applicationId "com.modojuego"
+        minSdk 30
+        targetSdk 34
         versionCode 1
         versionName "1.0.0"
     }
 
-    buildTypes {
-        release {
-            minifyEnabled false
+    // Llave de depuración fija: permite instalar actualizaciones encima.
+    signingConfigs {
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
         }
     }
 
@@ -24,8 +28,4 @@ android {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
-}
-
-dependencies {
-    // Sin librerías externas: el juego es HTML5 puro dentro de un WebView (app/src/main/assets).
 }

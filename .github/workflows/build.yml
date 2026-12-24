@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ modo-juego ]
   workflow_dispatch: {}
 
 permissions:
@@ -40,12 +40,12 @@ jobs:
       - name: Subir APK como resultado
         uses: actions/upload-artifact@v4
         with:
-          name: sendero-del-errante-apk
+          name: modo-juego-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
       - name: Renombrar APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk sendero-del-errante.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk ModoJuego.apk
 
       - name: Preparar el changelog (mensaje del commit sin las líneas de atribución interna)
         id: changelog
@@ -60,14 +60,15 @@ jobs:
       - name: Publicar como Release descargable
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: sendero-v1.0.0
-          name: Sendero del Errante v1.0.0
+          tag_name: modojuego-v1.0.0
+          name: Modo Juego v1.0.0
           body: |
-            Descarga sendero-del-errante.apk y ábrelo en el teléfono para instalar (APK de depuración,
-            generado automáticamente desde este cambio en main).
+            Descarga ModoJuego.apk y ábrelo en el teléfono para instalar (APK de depuración,
+            generado automáticamente desde la rama modo-juego).
 
             ${{ steps.changelog.outputs.message }}
-          files: sendero-del-errante.apk
-          make_latest: true
+          files: ModoJuego.apk
+          make_latest: false
+          target_commitish: ${{ github.sha }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

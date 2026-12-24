@@ -1,4 +1,5 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Sendero del Errante</string>
+    <string name="app_name">Modo Juego</string>
+    <string name="servicio">Modo Juego: botón para volver</string>
+    <string name="servicio_desc">Detecta el botón o combinación del control que elegiste, para volver al menú de juegos. No lee la pantalla ni guarda lo que escribes.</string>
 </resources>
