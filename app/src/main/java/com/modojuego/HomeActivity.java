@@ -20,6 +20,7 @@ import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -47,8 +48,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 public class HomeActivity extends Activity {
-    private static final int PEDIR_PSP = 1, PEDIR_ROM = 2, PEDIR_CARATULA = 3, PEDIR_ROL = 4;
-    private static final String[] PPSSPP = {"org.ppsspp.ppssppgold", "org.ppsspp.ppsspp"};
+    private static final int PEDIR_ROM = 2, PEDIR_CARATULA = 3, PEDIR_ROL = 4;
     private static final int ACENTO = 0xFF00E5FF;
 
     private List<Datos.Juego> juegos;
@@ -220,9 +220,10 @@ public class HomeActivity extends Activity {
         }
         marco.addView(img, new FrameLayout.LayoutParams(-1, -1));
         if (portada == null && !j.tipo.equals(Datos.APP)) {
-            TextView t = texto(j.tipo.toUpperCase(), 28, Color.WHITE);
+            String etiqueta = j.tipo.equals(Datos.EMU) ? j.paquete : j.tipo;
+            TextView t = texto(etiqueta.toUpperCase(), 28, Color.WHITE);
             t.setGravity(Gravity.CENTER);
-            t.setBackground(fondo(j.tipo.equals(Datos.PSP) ? 0xFF283593 : 0xFF6A1B9A, dp(10)));
+            t.setBackground(fondo(etiqueta.equals(Datos.PSP) ? 0xFF283593 : 0xFF6A1B9A, dp(10)));
             marco.addView(t, new FrameLayout.LayoutParams(-1, -1));
         }
         caja.addView(marco, new LinearLayout.LayoutParams(-1, h));
@@ -266,7 +267,7 @@ public class HomeActivity extends Activity {
     // ---------- Biblioteca ----------
 
     private void agregar() {
-        String[] op = {"Juego instalado", "Juego de PSP (ISO / CSO)", "ROM de otra consola"};
+        String[] op = {"Juego instalado", "Juego de PSP o consola retro"};
         new AlertDialog.Builder(this).setTitle("Agregar").setItems(op, (d, i) -> {
             if (i == 0) {
                 elegirApp("Elige el juego", (paquete, nombre) -> {
@@ -276,7 +277,11 @@ public class HomeActivity extends Activity {
                     nuevo(j);
                 });
             } else {
-                elegirArchivo(i == 1 ? PEDIR_PSP : PEDIR_ROM, "*/*");
+                if (!Environment.isExternalStorageManager()) {
+                    pedirArchivos();
+                } else {
+                    elegirArchivo(PEDIR_ROM, "*/*");
+                }
             }
         }).show();
     }
@@ -353,19 +358,52 @@ public class HomeActivity extends Activity {
             }
             return;
         }
-        Datos.Juego j = new Datos.Juego();
-        j.uri = uri.toString();
-        j.nombre = nombreArchivo(uri);
-        if (codigo == PEDIR_PSP) {
-            j.tipo = Datos.PSP;
-            nuevo(j);
-        } else {
-            j.tipo = Datos.ROM;
-            elegirApp("¿Con qué emulador se abre?", (paquete, n) -> {
-                j.paquete = paquete;
-                nuevo(j);
-            });
+        String ruta = Rutas.de(uri);
+        if (ruta == null) {
+            aviso("Elige el juego desde el almacenamiento del teléfono (no desde Drive u otra app).");
+            return;
         }
+        String archivo = ruta.substring(ruta.lastIndexOf('/') + 1);
+        Sistemas.Sistema[] posibles = Sistemas.porExtension(archivo.substring(archivo.lastIndexOf('.') + 1));
+        if (posibles.length == 0) {
+            aviso("Ese tipo de archivo no está soportado. Si está en .zip o .7z, descomprímelo primero.");
+            return;
+        }
+        Datos.Juego j = new Datos.Juego();
+        j.tipo = Datos.EMU;
+        j.uri = ruta;
+        j.nombre = nombreArchivo(uri);
+        if (posibles.length == 1) {
+            j.paquete = posibles[0].getId();
+            nuevo(j);
+            return;
+        }
+        String[] nombres = new String[posibles.length];
+        for (int i = 0; i < nombres.length; i++) nombres[i] = posibles[i].getNombre();
+        new AlertDialog.Builder(this).setTitle("¿De qué consola es?").setItems(nombres, (d, i) -> {
+            j.paquete = posibles[i].getId();
+            nuevo(j);
+        }).show();
+    }
+
+    private void pedirArchivos() {
+        aviso("Activa \"acceso a todos los archivos\" para Modo Juego y vuelve a intentarlo.");
+        startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:" + getPackageName())));
+    }
+
+    private void jugarEmulado(String ruta, String sistema) {
+        if (ruta == null) {
+            aviso("Quita este juego y agrégalo otra vez.");
+            return;
+        }
+        if (!Environment.isExternalStorageManager()) {
+            pedirArchivos();
+            return;
+        }
+        if (Datos.activo(this)) liberar(getPackageName());
+        startActivity(new Intent(this, EmuActivity.class)
+                .putExtra("ruta", ruta).putExtra("sistema", sistema));
     }
 
     private String nombreArchivo(Uri uri) {
@@ -380,25 +418,17 @@ public class HomeActivity extends Activity {
 
     // ---------- Jugar ----------
 
-    private boolean instalada(String paquete) {
-        return getPackageManager().getLaunchIntentForPackage(paquete) != null;
-    }
-
     private void jugar(Datos.Juego j) {
-        String paquete = j.paquete;
-        if (j.tipo.equals(Datos.PSP)) {
-            paquete = null;
-            for (String p : PPSSPP) {
-                if (instalada(p)) {
-                    paquete = p;
-                    break;
-                }
-            }
-            if (paquete == null) {
-                aviso("Instala PPSSPP para jugar juegos de PSP.");
-                return;
-            }
+        if (j.tipo.equals(Datos.EMU)) {
+            jugarEmulado(j.uri, j.paquete);
+            return;
         }
+        if (j.tipo.equals(Datos.PSP)) {
+            // Juegos de PSP agregados con la versión anterior.
+            jugarEmulado(Rutas.de(Uri.parse(j.uri)), "psp");
+            return;
+        }
+        String paquete = j.paquete;
         Intent inicio = getPackageManager().getLaunchIntentForPackage(paquete);
         if (inicio == null) {
             aviso("Esa app ya no está instalada.");

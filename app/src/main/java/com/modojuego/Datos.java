@@ -12,7 +12,7 @@ import java.util.List;
 
 /** Biblioteca de juegos y ajustes, guardados en SharedPreferences. */
 final class Datos {
-    static final String APP = "app", PSP = "psp", ROM = "rom";
+    static final String APP = "app", PSP = "psp", ROM = "rom", EMU = "emu";
 
     static final class Juego {
         String tipo = APP, nombre = "", paquete = "", uri = "", caratula = "";
