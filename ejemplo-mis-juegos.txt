@@ -1,0 +1,4 @@
+# Un juego por línea:  Nombre | enlace de MediaFire | enlace de carátula (opcional)
+# El orden de este archivo es el orden en el menú.
+Nombre del juego 1 | https://www.mediafire.com/file/XXXXXXXX/juego1.iso/file
+Nombre del juego 2 | https://www.mediafire.com/file/XXXXXXXX/juego2.cso/file

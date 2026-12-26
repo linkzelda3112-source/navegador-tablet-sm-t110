@@ -58,9 +58,12 @@ import java.util.zip.ZipInputStream;
 
 /** Menú: solo juegos de PSP. Tocar = jugar o descargar. */
 public class HomeActivity extends Activity {
-    private static final int PEDIR_ARCHIVO = 2, PEDIR_ROL = 4;
+    private static final int PEDIR_ARCHIVO = 2, PEDIR_LISTA = 3, PEDIR_ROL = 4;
     private static final int ACENTO = 0xFF00E5FF;
-    private static final int COLUMNAS = 4;
+    private static final int COLUMNAS = 5;
+    /** Juegos cuya carátula ya se buscó en esta sesión. */
+    private static final Set<String> buscadas = new HashSet<>();
+    private static boolean buscando;
     /** Descargas que se están terminando de preparar (descomprimir, carátula). */
     private static final Set<Long> preparando = new HashSet<>();
 
@@ -86,6 +89,7 @@ public class HomeActivity extends Activity {
         juegos = Datos.cargar(this);
         pintar();
         revisarDescargas();
+        buscarCaratulas();
     }
 
     @Override
@@ -167,7 +171,7 @@ public class HomeActivity extends Activity {
 
         LinearLayout abajo = new LinearLayout(this);
         abajo.setGravity(Gravity.CENTER);
-        abajo.addView(boton("+ Agregar juego", this::agregar));
+        abajo.addView(boton("+ Agregar", this::agregar));
         abajo.addView(boton("Ajustes", this::ajustes));
         botonModo = boton("", this::alternarModo);
         abajo.addView(botonModo);
@@ -201,7 +205,7 @@ public class HomeActivity extends Activity {
         int ancho = (getResources().getDisplayMetrics().widthPixels - dp(64)) / COLUMNAS - dp(12);
         for (int i = 0; i < juegos.size(); i++) rejilla.addView(tarjeta(i, ancho));
         if (juegos.isEmpty()) {
-            TextView t = texto("Toca \"+ Agregar juego\" y pega tu enlace de MediaFire.", 16, Color.LTGRAY);
+            TextView t = texto("Toca \"+ Agregar\" y carga tu lista .txt o pega un enlace.", 16, Color.LTGRAY);
             t.setPadding(0, dp(40), 0, 0);
             rejilla.addView(t);
         } else {
@@ -241,11 +245,11 @@ public class HomeActivity extends Activity {
             return false;
         });
 
-        // ICON0 de PSP mide 144x80.
-        int alto = ancho * 80 / 144;
+        // Las cajas de PSP son verticales.
+        int alto = ancho * 14 / 10;
         ImageView img = new ImageView(this);
         img.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        android.graphics.Bitmap portada = j.caratula.isEmpty() ? null : BitmapFactory.decodeFile(j.caratula);
+        android.graphics.Bitmap portada = leerImagen(j.caratula, ancho);
         if (portada != null) img.setImageBitmap(portada);
         else img.setImageResource(R.drawable.ic_launcher);
         if (!j.listo()) img.setAlpha(0.4f);
@@ -270,6 +274,152 @@ public class HomeActivity extends Activity {
         return caja;
     }
 
+    private android.graphics.Bitmap leerImagen(String ruta, int ancho) {
+        if (ruta.isEmpty()) return null;
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(ruta, o);
+        o.inSampleSize = 1;
+        while (o.outWidth / (o.inSampleSize * 2) >= ancho) o.inSampleSize *= 2;
+        o.inJustDecodeBounds = false;
+        return BitmapFactory.decodeFile(ruta, o);
+    }
+
+    /** Busca en internet las carátulas que faltan, una por una. */
+    private void buscarCaratulas() {
+        if (buscando) return;
+        List<String> nombres = new ArrayList<>();
+        for (Datos.Juego j : juegos) {
+            if (!j.caratula.contains("/web-") && !buscadas.contains(j.nombre)) nombres.add(j.nombre);
+        }
+        if (nombres.isEmpty()) return;
+        buscando = true;
+        File carpeta = new File(getFilesDir(), "caratulas");
+        android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            try {
+                for (String nombre : nombres) {
+                    String ruta = Caratulas.buscar(nombre, carpeta);
+                    runOnUiThread(() -> {
+                        buscadas.add(nombre);
+                        if (!ruta.isEmpty()) ponerCaratula(nombre, ruta);
+                    });
+                }
+            } catch (IOException e) {
+                runOnUiThread(() -> Toast.makeText(app, "No se pudieron bajar carátulas (revisa el internet).",
+                        Toast.LENGTH_SHORT).show());
+            } finally {
+                runOnUiThread(() -> buscando = false);
+            }
+        }).start();
+    }
+
+    private void ponerCaratula(String nombre, String ruta) {
+        juegos = Datos.cargar(this);
+        for (Datos.Juego j : juegos) {
+            if (j.nombre.equals(nombre)) j.caratula = ruta;
+        }
+        cambio();
+        revisarDescargas();
+    }
+
+    // ---------- Lista .txt ----------
+
+    private void importar(String texto) {
+        List<Lista.Linea> lineas = Lista.leer(texto);
+        if (lineas.isEmpty()) {
+            aviso("La lista no tiene enlaces de MediaFire.");
+            return;
+        }
+        aviso("Leyendo " + lineas.size() + " enlaces…");
+        List<String> conocidos = new ArrayList<>();
+        for (Datos.Juego j : Datos.cargar(this)) conocidos.add(j.enlace);
+        File carpeta = new File(getFilesDir(), "caratulas");
+        new Thread(() -> {
+            List<Datos.Juego> nuevos = new ArrayList<>();
+            int fallos = 0;
+            for (Lista.Linea l : lineas) {
+                String web = "";
+                if (!l.caratula.isEmpty()) {
+                    try {
+                        web = Caratulas.bajar(l.caratula, l.nombre, carpeta);
+                    } catch (IOException e) {
+                        fallos++;
+                    }
+                }
+                Datos.Juego j = new Datos.Juego();
+                j.nombre = l.nombre;
+                j.enlace = l.enlace;
+                j.caratula = web;
+                if (conocidos.contains(l.enlace)) {
+                    nuevos.add(j);
+                    continue;
+                }
+                try {
+                    List<Mediafire.Archivo> archivos = Mediafire.listar(l.enlace);
+                    if (archivos.isEmpty()) fallos++;
+                    for (Mediafire.Archivo a : archivos) {
+                        Datos.Juego n = new Datos.Juego();
+                        boolean uno = archivos.size() == 1;
+                        n.nombre = uno && !l.nombre.isEmpty() ? l.nombre : sinExtension(a.nombre);
+                        n.enlace = a.pagina;
+                        n.peso = a.peso;
+                        n.caratula = uno ? web : "";
+                        nuevos.add(n);
+                    }
+                } catch (Exception e) {
+                    fallos++;
+                }
+            }
+            int malos = fallos;
+            runOnUiThread(() -> mezclar(nuevos, malos));
+        }).start();
+    }
+
+    /** Los juegos de la lista quedan primero y en su orden; lo demás se conserva al final. */
+    private void mezclar(List<Datos.Juego> deLista, int fallos) {
+        List<Datos.Juego> actuales = Datos.cargar(this);
+        List<Datos.Juego> orden = new ArrayList<>();
+        for (Datos.Juego n : deLista) {
+            Datos.Juego viejo = null;
+            for (Datos.Juego j : actuales) {
+                if (j.enlace.equals(n.enlace)) viejo = j;
+            }
+            if (viejo != null) {
+                actuales.remove(viejo);
+                if (!n.nombre.isEmpty() && !n.nombre.equals(viejo.nombre)) {
+                    viejo.nombre = n.nombre;
+                    viejo.caratula = "";
+                }
+                if (!n.caratula.isEmpty()) viejo.caratula = n.caratula;
+                orden.add(viejo);
+            } else if (n.peso > 0) {
+                orden.add(n);
+            }
+        }
+        orden.addAll(actuales);
+        juegos = orden;
+        cambio();
+        aviso("Lista cargada: " + juegos.size() + " juegos"
+                + (fallos > 0 ? ". Enlaces con problema: " + fallos : ""));
+        buscarCaratulas();
+    }
+
+    private void listaDeMediafire(String enlace) {
+        aviso("Leyendo la lista…");
+        new Thread(() -> {
+            try {
+                String texto = Mediafire.leerTexto(enlace);
+                runOnUiThread(() -> {
+                    Datos.prefs(this).edit().putString("lista", enlace).apply();
+                    importar(texto);
+                });
+            } catch (IOException e) {
+                runOnUiThread(() -> aviso("No se pudo leer la lista: " + e.getMessage()));
+            }
+        }).start();
+    }
+
     private void aviso(String s) {
         Toast.makeText(this, s, Toast.LENGTH_LONG).show();
     }
@@ -288,11 +438,16 @@ public class HomeActivity extends Activity {
     }
 
     private void agregar() {
-        String[] op = {"Enlace de MediaFire (archivo o carpeta)", "Archivo que ya está en el teléfono"};
-        new AlertDialog.Builder(this).setTitle("Agregar juego").setItems(op, (d, i) -> {
-            if (i == 0) pedirEnlace();
+        String guardada = Datos.prefs(this).getString("lista", "");
+        List<String> op = new ArrayList<>(java.util.Arrays.asList("Lista .txt del teléfono",
+                "Enlace de MediaFire (juego, carpeta o lista .txt)", "Juego que ya está en el teléfono"));
+        if (!guardada.isEmpty()) op.add("Actualizar mi lista de MediaFire");
+        new AlertDialog.Builder(this).setTitle("Agregar").setItems(op.toArray(new String[0]), (d, i) -> {
+            if (i == 0) elegirArchivo(PEDIR_LISTA, "text/*");
+            else if (i == 1) pedirEnlace();
+            else if (i == 3) listaDeMediafire(guardada);
             else if (!Environment.isExternalStorageManager()) pedirArchivos();
-            else elegirArchivo();
+            else elegirArchivo(PEDIR_ARCHIVO, "*/*");
         }).show();
     }
 
@@ -313,6 +468,10 @@ public class HomeActivity extends Activity {
     private void leerEnlace(String enlace) {
         if (!Mediafire.esEnlace(enlace)) {
             aviso("Ese no parece un enlace de MediaFire.");
+            return;
+        }
+        if (enlace.toLowerCase().contains(".txt")) {
+            listaDeMediafire(enlace);
             return;
         }
         aviso("Leyendo el enlace…");
@@ -341,6 +500,7 @@ public class HomeActivity extends Activity {
             nuevos++;
         }
         cambio();
+        buscarCaratulas();
         aviso(nuevos > 0 ? "Juegos agregados: " + nuevos
                 : "No hay juegos nuevos (.iso, .cso, .pbp, .chd o .zip) en ese enlace.");
     }
@@ -357,15 +517,28 @@ public class HomeActivity extends Activity {
     }
 
     @SuppressWarnings("deprecation")
-    private void elegirArchivo() {
+    private void elegirArchivo(int codigo, String tipo) {
         startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PEDIR_ARCHIVO);
+                .addCategory(Intent.CATEGORY_OPENABLE).setType(tipo), codigo);
     }
 
     @Override
     protected void onActivityResult(int codigo, int resultado, Intent datos) {
         super.onActivityResult(codigo, resultado, datos);
-        if (codigo != PEDIR_ARCHIVO || resultado != RESULT_OK || datos == null || datos.getData() == null) return;
+        if ((codigo != PEDIR_ARCHIVO && codigo != PEDIR_LISTA)
+                || resultado != RESULT_OK || datos == null || datos.getData() == null) return;
+        if (codigo == PEDIR_LISTA) {
+            try (InputStream in = getContentResolver().openInputStream(datos.getData())) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] b = new byte[8192];
+                int n;
+                while ((n = in.read(b)) > 0 && out.size() < 1_000_000) out.write(b, 0, n);
+                importar(out.toString("UTF-8"));
+            } catch (IOException e) {
+                aviso("No se pudo leer el archivo.");
+            }
+            return;
+        }
         String ruta = Rutas.de(datos.getData());
         if (ruta == null || !ruta.toLowerCase().matches(".*\\.(iso|cso|pbp|chd)")) {
             aviso("Elige un .iso, .cso, .pbp o .chd desde el almacenamiento del teléfono.");
@@ -380,12 +553,14 @@ public class HomeActivity extends Activity {
         j.caratula = Portada.sacar(f, new File(getFilesDir(), "caratulas"));
         juegos.add(j);
         cambio();
+        buscarCaratulas();
     }
 
     private void opciones(Datos.Juego j) {
         List<String> op = new ArrayList<>();
         if (j.descarga != 0) op.add("Cancelar descarga");
         else if (j.listo() && !j.enlace.isEmpty()) op.add("Borrar del teléfono (liberar " + tamano(j.peso) + ")");
+        op.add("Cambiar nombre (busca otra carátula)");
         op.add("Mover al principio");
         op.add("Quitar de la lista");
         new AlertDialog.Builder(this).setTitle(j.nombre).setItems(op.toArray(new String[0]), (d, w) -> {
@@ -395,6 +570,21 @@ public class HomeActivity extends Activity {
                 cambio();
             } else if (o.startsWith("Borrar")) {
                 borrar(j);
+            } else if (o.startsWith("Cambiar")) {
+                EditText campo = new EditText(this);
+                campo.setSingleLine(true);
+                campo.setText(j.nombre);
+                new AlertDialog.Builder(this).setTitle("Nombre del juego").setView(campo)
+                        .setPositiveButton("Guardar", (x, y) -> {
+                            String n = campo.getText().toString().trim();
+                            if (n.isEmpty()) return;
+                            j.nombre = n;
+                            j.caratula = "";
+                            buscadas.remove(n);
+                            cambio();
+                            buscarCaratulas();
+                        })
+                        .setNegativeButton("Cancelar", null).show();
             } else if (o.startsWith("Mover")) {
                 juegos.remove(j);
                 juegos.add(0, j);
@@ -562,7 +752,7 @@ public class HomeActivity extends Activity {
                     if (listo != null) {
                         j.ruta = listo.getAbsolutePath();
                         j.peso = listo.length();
-                        if (!portada.isEmpty()) j.caratula = portada;
+                        if (!portada.isEmpty() && j.caratula.isEmpty()) j.caratula = portada;
                     }
                 }
                 cambio();

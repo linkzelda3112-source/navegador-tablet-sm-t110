@@ -34,6 +34,11 @@ final class Mediafire {
         return s.matches("https?://(www\\.)?mediafire\\.com/\\S+");
     }
 
+    /** Texto de un archivo compartido (la lista .txt). */
+    static String leerTexto(String pagina) throws IOException {
+        return texto(abrir(directo(pagina)));
+    }
+
     static boolean esJuego(String nombre) {
         return nombre.toLowerCase().matches(".*\\.(iso|cso|pbp|chd|zip)");
     }
