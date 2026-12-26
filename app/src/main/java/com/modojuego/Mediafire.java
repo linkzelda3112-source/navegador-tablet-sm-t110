@@ -84,16 +84,34 @@ final class Mediafire {
                 if (!"yes".equals(r.optString("more_chunks"))) break;
             }
         } else {
-            String directo = directo(enlace);
-            Archivo f = new Archivo();
-            f.pagina = enlace;
-            f.nombre = nombreDe(directo);
-            HttpURLConnection c = abrir(directo);
-            f.peso = Math.max(0, c.getContentLengthLong());
-            c.disconnect();
-            if (esJuego(f.nombre)) lista.add(f);
+            lista.add(uno(enlace));
         }
         return lista;
+    }
+
+    private static final Pattern ARCHIVO = Pattern.compile(
+            "mediafire\\.com/(?:file|file_premium|download)/([a-zA-Z0-9]+)(?:/([^/?#]+))?");
+
+    /** Un solo archivo: el nombre sale del enlace; el tamaño se pregunta si se puede. */
+    private static Archivo uno(String enlace) throws Exception {
+        Matcher m = ARCHIVO.matcher(enlace);
+        if (!m.find()) throw new IOException("No es un enlace de archivo ni de carpeta.");
+        Archivo f = new Archivo();
+        f.pagina = enlace;
+        f.nombre = m.group(2) == null ? "" : nombreDe(m.group(2));
+        try {
+            JSONObject info = new JSONObject(texto(abrir(
+                    "https://www.mediafire.com/api/1.5/file/get_info.php?response_format=json&quick_key="
+                            + m.group(1)))).getJSONObject("response").getJSONObject("file_info");
+            f.nombre = info.optString("filename", f.nombre);
+            f.peso = info.optLong("size");
+        } catch (Exception e) {
+            // Sin tamaño se puede agregar igual; si el archivo no existe, se verá al descargar.
+        }
+        if (!esJuego(f.nombre)) {
+            throw new IOException("El archivo no es .iso, .cso, .pbp, .chd ni .zip");
+        }
+        return f;
     }
 
     /** Saca el enlace de descarga (caduca, por eso se pide justo antes de bajar). */

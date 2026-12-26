@@ -73,8 +73,8 @@ jobs:
       - name: Publicar como Release descargable
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: modojuego-v3.0.0
-          name: Modo Juego v3.0.0
+          tag_name: modojuego-v3.1.0
+          name: Modo Juego v3.1.0
           body: |
             Descarga ModoJuego.apk y ábrelo en el teléfono para instalar (APK de depuración,
             generado automáticamente desde la rama modo-juego).

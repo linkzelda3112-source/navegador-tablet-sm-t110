@@ -58,7 +58,7 @@ import java.util.zip.ZipInputStream;
 
 /** Menú: solo juegos de PSP. Tocar = jugar o descargar. */
 public class HomeActivity extends Activity {
-    private static final int PEDIR_ARCHIVO = 2, PEDIR_LISTA = 3, PEDIR_ROL = 4;
+    private static final int PEDIR_ARCHIVO = 2, PEDIR_LISTA = 3, PEDIR_ROL = 4, PEDIR_PAGINA = 5;
     private static final int ACENTO = 0xFF00E5FF;
     private static final int COLUMNAS = 5;
     /** Juegos cuya carátula ya se buscó en esta sesión. */
@@ -337,14 +337,14 @@ public class HomeActivity extends Activity {
         File carpeta = new File(getFilesDir(), "caratulas");
         new Thread(() -> {
             List<Datos.Juego> nuevos = new ArrayList<>();
-            int fallos = 0;
+            List<String> fallos = new ArrayList<>();
             for (Lista.Linea l : lineas) {
                 String web = "";
                 if (!l.caratula.isEmpty()) {
                     try {
                         web = Caratulas.bajar(l.caratula, l.nombre, carpeta);
                     } catch (IOException e) {
-                        fallos++;
+                        fallos.add("Carátula de " + l.nombre + ": " + e.getMessage());
                     }
                 }
                 Datos.Juego j = new Datos.Juego();
@@ -357,7 +357,7 @@ public class HomeActivity extends Activity {
                 }
                 try {
                     List<Mediafire.Archivo> archivos = Mediafire.listar(l.enlace);
-                    if (archivos.isEmpty()) fallos++;
+                    if (archivos.isEmpty()) fallos.add(l.nombre + ": la carpeta no tiene juegos");
                     for (Mediafire.Archivo a : archivos) {
                         Datos.Juego n = new Datos.Juego();
                         boolean uno = archivos.size() == 1;
@@ -368,16 +368,15 @@ public class HomeActivity extends Activity {
                         nuevos.add(n);
                     }
                 } catch (Exception e) {
-                    fallos++;
+                    fallos.add((l.nombre.isEmpty() ? l.enlace : l.nombre) + ": " + e.getMessage());
                 }
             }
-            int malos = fallos;
-            runOnUiThread(() -> mezclar(nuevos, malos));
+            runOnUiThread(() -> mezclar(nuevos, fallos));
         }).start();
     }
 
     /** Los juegos de la lista quedan primero y en su orden; lo demás se conserva al final. */
-    private void mezclar(List<Datos.Juego> deLista, int fallos) {
+    private void mezclar(List<Datos.Juego> deLista, List<String> fallos) {
         List<Datos.Juego> actuales = Datos.cargar(this);
         List<Datos.Juego> orden = new ArrayList<>();
         for (Datos.Juego n : deLista) {
@@ -393,15 +392,19 @@ public class HomeActivity extends Activity {
                 }
                 if (!n.caratula.isEmpty()) viejo.caratula = n.caratula;
                 orden.add(viejo);
-            } else if (n.peso > 0) {
+            } else if (!n.nombre.isEmpty()) {
                 orden.add(n);
             }
         }
         orden.addAll(actuales);
         juegos = orden;
         cambio();
-        aviso("Lista cargada: " + juegos.size() + " juegos"
-                + (fallos > 0 ? ". Enlaces con problema: " + fallos : ""));
+        aviso("Lista cargada: " + juegos.size() + " juegos");
+        if (!fallos.isEmpty()) {
+            new AlertDialog.Builder(this).setTitle("Enlaces con problema")
+                    .setMessage(android.text.TextUtils.join("\n\n", fallos))
+                    .setPositiveButton("Entendido", null).show();
+        }
         buscarCaratulas();
     }
 
@@ -525,6 +528,11 @@ public class HomeActivity extends Activity {
     @Override
     protected void onActivityResult(int codigo, int resultado, Intent datos) {
         super.onActivityResult(codigo, resultado, datos);
+        if (codigo == PEDIR_PAGINA && resultado == RESULT_OK && datos != null) {
+            encolar(datos.getStringExtra("pagina"), datos.getStringExtra("url"),
+                    datos.getStringExtra("agente"), datos.getStringExtra("cookie"));
+            return;
+        }
         if ((codigo != PEDIR_ARCHIVO && codigo != PEDIR_LISTA)
                 || resultado != RESULT_OK || datos == null || datos.getData() == null) return;
         if (codigo == PEDIR_LISTA) {
@@ -560,6 +568,7 @@ public class HomeActivity extends Activity {
         List<String> op = new ArrayList<>();
         if (j.descarga != 0) op.add("Cancelar descarga");
         else if (j.listo() && !j.enlace.isEmpty()) op.add("Borrar del teléfono (liberar " + tamano(j.peso) + ")");
+        if (j.descarga == 0 && !j.listo() && !j.enlace.isEmpty()) op.add("Descargar desde la página");
         op.add("Cambiar nombre (busca otra carátula)");
         op.add("Mover al principio");
         op.add("Quitar de la lista");
@@ -570,6 +579,8 @@ public class HomeActivity extends Activity {
                 cambio();
             } else if (o.startsWith("Borrar")) {
                 borrar(j);
+            } else if (o.startsWith("Descargar desde")) {
+                abrirPagina(j.enlace);
             } else if (o.startsWith("Cambiar")) {
                 EditText campo = new EditText(this);
                 campo.setSingleLine(true);
@@ -658,26 +669,40 @@ public class HomeActivity extends Activity {
         new Thread(() -> {
             try {
                 String url = Mediafire.directo(pagina);
-                String archivo = Mediafire.nombreDe(url);
-                DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url))
-                        .setTitle(archivo)
-                        .addRequestHeader("User-Agent", Mediafire.AGENTE)
-                        .setDestinationInExternalFilesDir(this, "juegos", archivo);
-                runOnUiThread(() -> {
-                    juegos = Datos.cargar(this);
-                    for (Datos.Juego o : juegos) {
-                        if (o.enlace.equals(pagina) && o.descarga == 0 && !o.listo()) {
-                            o.descarga = getSystemService(DownloadManager.class).enqueue(r);
-                            break;
-                        }
-                    }
-                    cambio();
-                    revisarDescargas();
-                });
+                runOnUiThread(() -> encolar(pagina, url, Mediafire.AGENTE, null));
             } catch (Exception e) {
-                runOnUiThread(() -> aviso("No se pudo descargar: " + e.getMessage()));
+                runOnUiThread(() -> confirmar("No se pudo descargar solo", e.getMessage()
+                        + "\n\nPuedo abrir la página para que toques Download ahí.", "Abrir página",
+                        () -> abrirPagina(pagina)));
             }
         }).start();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void abrirPagina(String pagina) {
+        startActivityForResult(new Intent(this, PaginaActivity.class).putExtra("pagina", pagina), PEDIR_PAGINA);
+    }
+
+    private void encolar(String pagina, String url, String agente, String cookie) {
+        try {
+            String archivo = Mediafire.nombreDe(url);
+            DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url))
+                    .setTitle(archivo)
+                    .addRequestHeader("User-Agent", agente)
+                    .setDestinationInExternalFilesDir(this, "juegos", archivo);
+            if (cookie != null) r.addRequestHeader("Cookie", cookie);
+            juegos = Datos.cargar(this);
+            for (Datos.Juego o : juegos) {
+                if (o.enlace.equals(pagina) && o.descarga == 0 && !o.listo()) {
+                    o.descarga = getSystemService(DownloadManager.class).enqueue(r);
+                    break;
+                }
+            }
+            cambio();
+            revisarDescargas();
+        } catch (Exception e) {
+            aviso("No se pudo descargar: " + e.getMessage());
+        }
     }
 
     private void cancelar(Datos.Juego j) {

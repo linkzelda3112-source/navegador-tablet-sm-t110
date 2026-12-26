@@ -41,6 +41,11 @@
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode" />
 
+        <activity
+            android:name=".PaginaActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden" />
+
         <!-- Solo se activa en modo juego; al salir vuelve tu pantalla de inicio. -->
         <activity-alias
             android:name=".InicioJuego"
