@@ -4,15 +4,16 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
 import android.app.NotificationManager;
 import android.app.role.RoleManager;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.database.Cursor;
-import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -21,53 +22,62 @@ import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
-import android.provider.OpenableColumns;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.StatFs;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.widget.Button;
-import android.widget.FrameLayout;
+import android.widget.EditText;
 import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
-import java.text.Collator;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
+/** Menú: solo juegos de PSP. Tocar = jugar o descargar. */
 public class HomeActivity extends Activity {
-    private static final int PEDIR_ROM = 2, PEDIR_CARATULA = 3, PEDIR_ROL = 4;
+    private static final int PEDIR_ARCHIVO = 2, PEDIR_ROL = 4;
     private static final int ACENTO = 0xFF00E5FF;
+    private static final int COLUMNAS = 4;
+    /** Descargas que se están terminando de preparar (descomprimir, carátula). */
+    private static final Set<Long> preparando = new HashSet<>();
 
+    private final Handler reloj = new Handler(Looper.getMainLooper());
+    private final List<TextView> estados = new ArrayList<>();
+    private final List<ProgressBar> barras = new ArrayList<>();
     private List<Datos.Juego> juegos;
     private GridLayout rejilla;
     private Button botonModo;
-    private TextView bateria;
-    private int caratulaPara = -1;
+    private TextView arribaTexto;
+    private int enfocado;
+    private final Runnable tic = this::revisarDescargas;
 
     @Override
     protected void onCreate(Bundle estado) {
         super.onCreate(estado);
-        if (estado != null) caratulaPara = estado.getInt("caratulaPara", -1);
         construir();
-    }
-
-    @Override
-    protected void onSaveInstanceState(Bundle b) {
-        super.onSaveInstanceState(b);
-        b.putInt("caratulaPara", caratulaPara);
     }
 
     @Override
@@ -75,6 +85,13 @@ public class HomeActivity extends Activity {
         super.onResume();
         juegos = Datos.cargar(this);
         pintar();
+        revisarDescargas();
+    }
+
+    @Override
+    protected void onPause() {
+        reloj.removeCallbacks(tic);
+        super.onPause();
     }
 
     @Override
@@ -91,7 +108,6 @@ public class HomeActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        // En modo juego, "atrás" no sale del menú.
         if (!Datos.activo(this)) super.onBackPressed();
     }
 
@@ -128,344 +144,481 @@ public class HomeActivity extends Activity {
         LinearLayout raiz = new LinearLayout(this);
         raiz.setOrientation(LinearLayout.VERTICAL);
         raiz.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF0B1020, 0xFF1A1038}));
+                new int[]{0xFF0B1020, 0xFF12244A}));
         raiz.setPadding(dp(32), dp(12), dp(32), dp(8));
 
         LinearLayout arriba = new LinearLayout(this);
         arriba.setGravity(Gravity.CENTER_VERTICAL);
-        arriba.addView(texto("MODO JUEGO", 22, ACENTO), new LinearLayout.LayoutParams(0, -2, 1));
-        bateria = texto("", 16, Color.WHITE);
-        bateria.setPadding(0, 0, dp(16), 0);
-        arriba.addView(bateria);
-        TextClock reloj = new TextClock(this);
-        reloj.setTextSize(18);
-        reloj.setTextColor(Color.WHITE);
-        arriba.addView(reloj);
+        arriba.addView(texto("MIS JUEGOS PSP", 22, ACENTO), new LinearLayout.LayoutParams(0, -2, 1));
+        arribaTexto = texto("", 15, Color.WHITE);
+        arribaTexto.setPadding(0, 0, dp(16), 0);
+        arriba.addView(arribaTexto);
+        TextClock hora = new TextClock(this);
+        hora.setTextSize(18);
+        hora.setTextColor(Color.WHITE);
+        arriba.addView(hora);
         raiz.addView(arriba);
 
         ScrollView scroll = new ScrollView(this);
         rejilla = new GridLayout(this);
-        rejilla.setColumnCount(5);
+        rejilla.setColumnCount(COLUMNAS);
         scroll.addView(rejilla);
         raiz.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout abajo = new LinearLayout(this);
         abajo.setGravity(Gravity.CENTER);
-        abajo.addView(boton("+ Agregar", this::agregar));
-        abajo.addView(boton("Botón del control", this::elegirCombo));
-        abajo.addView(boton("Permisos", this::permisos));
+        abajo.addView(boton("+ Agregar juego", this::agregar));
+        abajo.addView(boton("Ajustes", this::ajustes));
         botonModo = boton("", this::alternarModo);
         abajo.addView(botonModo);
         raiz.addView(abajo);
         setContentView(raiz);
     }
 
-    private void pintar() {
-        botonModo.setText(Datos.activo(this) ? "Salir del modo juego" : "Activar modo juego");
+    private static String tamano(long bytes) {
+        if (bytes <= 0) return "?";
+        if (bytes >= 1L << 30) return String.format("%.1f GB", bytes / (double) (1L << 30));
+        return Math.max(1, bytes >> 20) + " MB";
+    }
+
+    private long libre() {
+        File dir = getExternalFilesDir(null);
+        return dir == null ? 0 : new StatFs(dir.getAbsolutePath()).getAvailableBytes();
+    }
+
+    private void cabecera() {
         int b = getSystemService(BatteryManager.class)
                 .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
-        bateria.setText("Batería " + b + "%");
+        arribaTexto.setText("Libre " + tamano(libre()) + "   Batería " + b + "%");
+    }
 
+    private void pintar() {
+        botonModo.setText(Datos.activo(this) ? "Salir del modo juego" : "Activar modo juego");
+        cabecera();
         rejilla.removeAllViews();
-        int ancho = (getResources().getDisplayMetrics().widthPixels - dp(64)) / 5 - dp(12);
+        estados.clear();
+        barras.clear();
+        int ancho = (getResources().getDisplayMetrics().widthPixels - dp(64)) / COLUMNAS - dp(12);
         for (int i = 0; i < juegos.size(); i++) rejilla.addView(tarjeta(i, ancho));
         if (juegos.isEmpty()) {
-            TextView t = texto("Toca \"+ Agregar\" para poner tu primer juego.", 16, Color.LTGRAY);
+            TextView t = texto("Toca \"+ Agregar juego\" y pega tu enlace de MediaFire.", 16, Color.LTGRAY);
             t.setPadding(0, dp(40), 0, 0);
             rejilla.addView(t);
         } else {
-            rejilla.getChildAt(0).requestFocus();
+            rejilla.getChildAt(Math.min(enfocado, juegos.size() - 1)).requestFocus();
         }
+    }
+
+    private String estadoDe(Datos.Juego j) {
+        if (j.descarga != 0) return "Descargando…";
+        if (j.listo()) return "▶ Jugar · " + tamano(j.peso);
+        return j.enlace.isEmpty() ? "Archivo no encontrado" : "⬇ Descargar · " + tamano(j.peso);
     }
 
     private View tarjeta(int indice, int ancho) {
         Datos.Juego j = juegos.get(indice);
         LinearLayout caja = new LinearLayout(this);
         caja.setOrientation(LinearLayout.VERTICAL);
-        caja.setPadding(dp(4), dp(4), dp(4), dp(4));
+        caja.setPadding(dp(5), dp(5), dp(5), dp(5));
         caja.setFocusable(true);
         caja.setClickable(true);
         caja.setBackground(fondo(0x22FFFFFF, dp(12)));
         caja.setOnFocusChangeListener((v, f) -> {
-            v.setBackground(fondo(f ? ACENTO : 0x22FFFFFF, dp(12)));
-            v.animate().scaleX(f ? 1.06f : 1f).scaleY(f ? 1.06f : 1f).setDuration(120);
+            if (f) enfocado = indice;
+            v.setBackground(fondo(f ? 0x6600E5FF : 0x22FFFFFF, dp(12)));
+            v.animate().scaleX(f ? 1.05f : 1f).scaleY(f ? 1.05f : 1f).setDuration(120);
         });
-        caja.setOnClickListener(v -> jugar(j));
+        caja.setOnClickListener(v -> tocar(j));
         caja.setOnLongClickListener(v -> {
-            opciones(indice);
+            opciones(j);
             return true;
         });
         caja.setOnKeyListener((v, k, e) -> {
             if (k == KeyEvent.KEYCODE_BUTTON_Y && e.getAction() == KeyEvent.ACTION_UP) {
-                opciones(indice);
+                opciones(j);
                 return true;
             }
             return false;
         });
 
-        FrameLayout marco = new FrameLayout(this);
-        int h = (int) (ancho * 0.8f);
-        Bitmap portada = leerImagen(j.caratula, ancho);
+        // ICON0 de PSP mide 144x80.
+        int alto = ancho * 80 / 144;
         ImageView img = new ImageView(this);
-        if (portada != null) {
-            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            img.setImageBitmap(portada);
-        } else if (j.tipo.equals(Datos.APP)) {
-            img.setPadding(dp(14), dp(14), dp(14), dp(14));
-            try {
-                img.setImageDrawable(getPackageManager().getApplicationIcon(j.paquete));
-            } catch (PackageManager.NameNotFoundException e) {
-                img.setImageResource(R.drawable.ic_launcher);
-            }
-        }
-        marco.addView(img, new FrameLayout.LayoutParams(-1, -1));
-        if (portada == null && !j.tipo.equals(Datos.APP)) {
-            String etiqueta = j.tipo.equals(Datos.EMU) ? j.paquete : j.tipo;
-            TextView t = texto(etiqueta.toUpperCase(), 28, Color.WHITE);
-            t.setGravity(Gravity.CENTER);
-            t.setBackground(fondo(etiqueta.equals(Datos.PSP) ? 0xFF283593 : 0xFF6A1B9A, dp(10)));
-            marco.addView(t, new FrameLayout.LayoutParams(-1, -1));
-        }
-        caja.addView(marco, new LinearLayout.LayoutParams(-1, h));
-        TextView nombre = texto(j.nombre, 12, Color.WHITE);
-        nombre.setGravity(Gravity.CENTER);
+        img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        android.graphics.Bitmap portada = j.caratula.isEmpty() ? null : BitmapFactory.decodeFile(j.caratula);
+        if (portada != null) img.setImageBitmap(portada);
+        else img.setImageResource(R.drawable.ic_launcher);
+        if (!j.listo()) img.setAlpha(0.4f);
+        caja.addView(img, new LinearLayout.LayoutParams(-1, alto));
+
+        TextView nombre = texto(j.nombre, 13, Color.WHITE);
         nombre.setSingleLine(true);
         nombre.setEllipsize(android.text.TextUtils.TruncateAt.END);
         caja.addView(nombre);
+        TextView estado = texto(estadoDe(j), 11, ACENTO);
+        caja.addView(estado);
+        ProgressBar barra = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        barra.setVisibility(j.descarga != 0 ? View.VISIBLE : View.INVISIBLE);
+        caja.addView(barra, new LinearLayout.LayoutParams(-1, dp(6)));
+        estados.add(estado);
+        barras.add(barra);
 
         GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
         lp.width = ancho;
-        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
         lp.setMargins(dp(6), dp(8), dp(6), dp(8));
         caja.setLayoutParams(lp);
         return caja;
-    }
-
-    private Bitmap leerImagen(String uri, int ancho) {
-        if (uri.isEmpty()) return null;
-        try {
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inJustDecodeBounds = true;
-            try (InputStream in = getContentResolver().openInputStream(Uri.parse(uri))) {
-                BitmapFactory.decodeStream(in, null, o);
-            }
-            o.inSampleSize = 1;
-            while (o.outWidth / (o.inSampleSize * 2) >= ancho) o.inSampleSize *= 2;
-            o.inJustDecodeBounds = false;
-            try (InputStream in = getContentResolver().openInputStream(Uri.parse(uri))) {
-                return BitmapFactory.decodeStream(in, null, o);
-            }
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     private void aviso(String s) {
         Toast.makeText(this, s, Toast.LENGTH_LONG).show();
     }
 
-    // ---------- Biblioteca ----------
-
-    private void agregar() {
-        String[] op = {"Juego instalado", "Juego de PSP o consola retro"};
-        new AlertDialog.Builder(this).setTitle("Agregar").setItems(op, (d, i) -> {
-            if (i == 0) {
-                elegirApp("Elige el juego", (paquete, nombre) -> {
-                    Datos.Juego j = new Datos.Juego();
-                    j.paquete = paquete;
-                    j.nombre = nombre;
-                    nuevo(j);
-                });
-            } else {
-                if (!Environment.isExternalStorageManager()) {
-                    pedirArchivos();
-                } else {
-                    elegirArchivo(PEDIR_ROM, "*/*");
-                }
-            }
-        }).show();
+    private void confirmar(String titulo, String mensaje, String si, Runnable accion) {
+        new AlertDialog.Builder(this).setTitle(titulo).setMessage(mensaje)
+                .setPositiveButton(si, (d, w) -> accion.run())
+                .setNegativeButton("Cancelar", null).show();
     }
 
-    private void nuevo(Datos.Juego j) {
-        juegos.add(j);
+    // ---------- Biblioteca ----------
+
+    private void cambio() {
         Datos.guardar(this, juegos);
         pintar();
     }
 
-    private void opciones(int i) {
-        String[] op = {"Cambiar carátula", "Mover al principio", "Quitar del menú"};
-        new AlertDialog.Builder(this).setTitle(juegos.get(i).nombre).setItems(op, (d, w) -> {
-            if (w == 0) {
-                caratulaPara = i;
-                elegirArchivo(PEDIR_CARATULA, "image/*");
-                return;
-            }
-            Datos.Juego j = juegos.remove(i);
-            if (w == 1) juegos.add(0, j);
-            Datos.guardar(this, juegos);
-            pintar();
+    private void agregar() {
+        String[] op = {"Enlace de MediaFire (archivo o carpeta)", "Archivo que ya está en el teléfono"};
+        new AlertDialog.Builder(this).setTitle("Agregar juego").setItems(op, (d, i) -> {
+            if (i == 0) pedirEnlace();
+            else if (!Environment.isExternalStorageManager()) pedirArchivos();
+            else elegirArchivo();
         }).show();
     }
 
-    private interface AlElegirApp {
-        void elegir(String paquete, String nombre);
-    }
-
-    private List<ResolveInfo> apps() {
-        return getPackageManager().queryIntentActivities(
-                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0);
-    }
-
-    private void elegirApp(String titulo, AlElegirApp accion) {
-        PackageManager pm = getPackageManager();
-        List<String[]> lista = new ArrayList<>();
-        for (ResolveInfo r : apps()) {
-            String p = r.activityInfo.packageName;
-            if (!p.equals(getPackageName())) lista.add(new String[]{p, r.loadLabel(pm).toString()});
+    private void pedirEnlace() {
+        EditText campo = new EditText(this);
+        campo.setSingleLine(true);
+        campo.setHint("https://www.mediafire.com/...");
+        ClipData c = getSystemService(ClipboardManager.class).getPrimaryClip();
+        if (c != null && c.getItemCount() > 0) {
+            String s = String.valueOf(c.getItemAt(0).getText()).trim();
+            if (Mediafire.esEnlace(s)) campo.setText(s);
         }
-        Collator orden = Collator.getInstance();
-        lista.sort((a, b) -> orden.compare(a[1], b[1]));
-        String[] nombres = new String[lista.size()];
-        for (int i = 0; i < nombres.length; i++) nombres[i] = lista.get(i)[1];
-        new AlertDialog.Builder(this).setTitle(titulo)
-                .setItems(nombres, (d, i) -> accion.elegir(lista.get(i)[0], lista.get(i)[1])).show();
+        new AlertDialog.Builder(this).setTitle("Pega tu enlace").setView(campo)
+                .setPositiveButton("Agregar", (d, w) -> leerEnlace(campo.getText().toString().trim()))
+                .setNegativeButton("Cancelar", null).show();
+    }
+
+    private void leerEnlace(String enlace) {
+        if (!Mediafire.esEnlace(enlace)) {
+            aviso("Ese no parece un enlace de MediaFire.");
+            return;
+        }
+        aviso("Leyendo el enlace…");
+        new Thread(() -> {
+            try {
+                List<Mediafire.Archivo> lista = Mediafire.listar(enlace);
+                runOnUiThread(() -> agregarDeEnlace(lista));
+            } catch (Exception e) {
+                runOnUiThread(() -> aviso("No se pudo leer el enlace: " + e.getMessage()));
+            }
+        }).start();
+    }
+
+    private void agregarDeEnlace(List<Mediafire.Archivo> lista) {
+        juegos = Datos.cargar(this);
+        int nuevos = 0;
+        for (Mediafire.Archivo a : lista) {
+            boolean ya = false;
+            for (Datos.Juego j : juegos) ya |= j.enlace.equals(a.pagina);
+            if (ya) continue;
+            Datos.Juego j = new Datos.Juego();
+            j.nombre = sinExtension(a.nombre);
+            j.enlace = a.pagina;
+            j.peso = a.peso;
+            juegos.add(j);
+            nuevos++;
+        }
+        cambio();
+        aviso(nuevos > 0 ? "Juegos agregados: " + nuevos
+                : "No hay juegos nuevos (.iso, .cso, .pbp, .chd o .zip) en ese enlace.");
+    }
+
+    private static String sinExtension(String n) {
+        int p = n.lastIndexOf('.');
+        return p > 0 ? n.substring(0, p) : n;
+    }
+
+    private void pedirArchivos() {
+        aviso("Activa \"acceso a todos los archivos\" y vuelve a intentarlo.");
+        startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:" + getPackageName())));
     }
 
     @SuppressWarnings("deprecation")
-    private void elegirArchivo(int codigo, String tipo) {
-        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType(tipo);
-        startActivityForResult(i, codigo);
+    private void elegirArchivo() {
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PEDIR_ARCHIVO);
     }
 
     @Override
     protected void onActivityResult(int codigo, int resultado, Intent datos) {
         super.onActivityResult(codigo, resultado, datos);
-        if (codigo == PEDIR_ROL || resultado != RESULT_OK || datos == null || datos.getData() == null) return;
-        Uri uri = datos.getData();
-        try {
-            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        } catch (SecurityException e) {
-            aviso("Ese origen no permite guardar el archivo. Elígelo desde el almacenamiento del teléfono.");
+        if (codigo != PEDIR_ARCHIVO || resultado != RESULT_OK || datos == null || datos.getData() == null) return;
+        String ruta = Rutas.de(datos.getData());
+        if (ruta == null || !ruta.toLowerCase().matches(".*\\.(iso|cso|pbp|chd)")) {
+            aviso("Elige un .iso, .cso, .pbp o .chd desde el almacenamiento del teléfono.");
             return;
         }
         juegos = Datos.cargar(this);
-        if (codigo == PEDIR_CARATULA) {
-            if (caratulaPara >= 0 && caratulaPara < juegos.size()) {
-                juegos.get(caratulaPara).caratula = uri.toString();
-                Datos.guardar(this, juegos);
-                pintar();
-            }
-            return;
-        }
-        String ruta = Rutas.de(uri);
-        if (ruta == null) {
-            aviso("Elige el juego desde el almacenamiento del teléfono (no desde Drive u otra app).");
-            return;
-        }
-        String archivo = ruta.substring(ruta.lastIndexOf('/') + 1);
-        Sistemas.Sistema[] posibles = Sistemas.porExtension(archivo.substring(archivo.lastIndexOf('.') + 1));
-        if (posibles.length == 0) {
-            aviso("Ese tipo de archivo no está soportado. Si está en .zip o .7z, descomprímelo primero.");
-            return;
-        }
         Datos.Juego j = new Datos.Juego();
-        j.tipo = Datos.EMU;
-        j.uri = ruta;
-        j.nombre = nombreArchivo(uri);
-        if (posibles.length == 1) {
-            j.paquete = posibles[0].getId();
-            nuevo(j);
-            return;
-        }
-        String[] nombres = new String[posibles.length];
-        for (int i = 0; i < nombres.length; i++) nombres[i] = posibles[i].getNombre();
-        new AlertDialog.Builder(this).setTitle("¿De qué consola es?").setItems(nombres, (d, i) -> {
-            j.paquete = posibles[i].getId();
-            nuevo(j);
+        File f = new File(ruta);
+        j.ruta = ruta;
+        j.nombre = sinExtension(f.getName());
+        j.peso = f.length();
+        j.caratula = Portada.sacar(f, new File(getFilesDir(), "caratulas"));
+        juegos.add(j);
+        cambio();
+    }
+
+    private void opciones(Datos.Juego j) {
+        List<String> op = new ArrayList<>();
+        if (j.descarga != 0) op.add("Cancelar descarga");
+        else if (j.listo() && !j.enlace.isEmpty()) op.add("Borrar del teléfono (liberar " + tamano(j.peso) + ")");
+        op.add("Mover al principio");
+        op.add("Quitar de la lista");
+        new AlertDialog.Builder(this).setTitle(j.nombre).setItems(op.toArray(new String[0]), (d, w) -> {
+            String o = op.get(w);
+            if (o.startsWith("Cancelar")) {
+                cancelar(j);
+                cambio();
+            } else if (o.startsWith("Borrar")) {
+                borrar(j);
+            } else if (o.startsWith("Mover")) {
+                juegos.remove(j);
+                juegos.add(0, j);
+                cambio();
+            } else {
+                confirmar("¿Quitar de la lista?", "No borra nada de tu MediaFire."
+                        + (j.enlace.isEmpty() ? " El archivo se queda en tu teléfono." : ""), "Quitar", () -> {
+                    cancelar(j);
+                    if (!j.enlace.isEmpty() && j.listo()) new File(j.ruta).delete();
+                    juegos.remove(j);
+                    cambio();
+                });
+            }
         }).show();
     }
 
-    private void pedirArchivos() {
-        aviso("Activa \"acceso a todos los archivos\" para Modo Juego y vuelve a intentarlo.");
-        startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                Uri.parse("package:" + getPackageName())));
+    private void borrar(Datos.Juego j) {
+        confirmar("¿Borrar " + j.nombre + "?", "Libera " + tamano(j.peso)
+                + ". Tus partidas guardadas se quedan y puedes volver a descargarlo.", "Borrar", () -> {
+            if (!new File(j.ruta).delete()) {
+                aviso("No se pudo borrar el archivo.");
+                return;
+            }
+            j.ruta = "";
+            cambio();
+        });
     }
 
-    private void jugarEmulado(String ruta, String sistema) {
-        if (ruta == null) {
-            aviso("Quita este juego y agrégalo otra vez.");
+    // ---------- Jugar y descargar ----------
+
+    private void tocar(Datos.Juego j) {
+        if (j.descarga != 0) {
+            opciones(j);
+        } else if (j.listo()) {
+            jugar(j);
+        } else if (j.enlace.isEmpty()) {
+            opciones(j);
+        } else {
+            pedirDescarga(j);
+        }
+    }
+
+    private void pedirDescarga(Datos.Juego j) {
+        long falta = j.peso - libre() + (200L << 20);
+        if (falta > 0) {
+            // Ofrece borrar los juegos descargados para hacer espacio.
+            List<Datos.Juego> otros = new ArrayList<>();
+            for (Datos.Juego o : juegos) {
+                if (o != j && o.descarga == 0 && o.listo() && !o.enlace.isEmpty()) otros.add(o);
+            }
+            if (otros.isEmpty()) {
+                aviso("Falta espacio: libera unos " + tamano(falta) + " en el teléfono.");
+                return;
+            }
+            Collections.sort(otros, (a, b) -> Long.compare(b.peso, a.peso));
+            String[] nombres = new String[otros.size()];
+            for (int i = 0; i < nombres.length; i++) {
+                nombres[i] = otros.get(i).nombre + " (" + tamano(otros.get(i).peso) + ")";
+            }
+            new AlertDialog.Builder(this).setTitle("Falta espacio (" + tamano(falta) + "). ¿Cuál borro?")
+                    .setItems(nombres, (d, i) -> borrar(otros.get(i)))
+                    .setNegativeButton("Cancelar", null).show();
             return;
         }
-        if (!Environment.isExternalStorageManager()) {
+        confirmar("Descargar " + j.nombre, tamano(j.peso) + ". Mejor con wifi.", "Descargar", () -> descargar(j));
+    }
+
+    private void descargar(Datos.Juego j) {
+        aviso("Preparando la descarga…");
+        String pagina = j.enlace;
+        new Thread(() -> {
+            try {
+                String url = Mediafire.directo(pagina);
+                String archivo = Mediafire.nombreDe(url);
+                DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url))
+                        .setTitle(archivo)
+                        .addRequestHeader("User-Agent", Mediafire.AGENTE)
+                        .setDestinationInExternalFilesDir(this, "juegos", archivo);
+                runOnUiThread(() -> {
+                    juegos = Datos.cargar(this);
+                    for (Datos.Juego o : juegos) {
+                        if (o.enlace.equals(pagina) && o.descarga == 0 && !o.listo()) {
+                            o.descarga = getSystemService(DownloadManager.class).enqueue(r);
+                            break;
+                        }
+                    }
+                    cambio();
+                    revisarDescargas();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> aviso("No se pudo descargar: " + e.getMessage()));
+            }
+        }).start();
+    }
+
+    private void cancelar(Datos.Juego j) {
+        if (j.descarga == 0) return;
+        getSystemService(DownloadManager.class).remove(j.descarga);
+        j.descarga = 0;
+    }
+
+    /** Actualiza las barras cada segundo y termina las descargas completas. */
+    private void revisarDescargas() {
+        reloj.removeCallbacks(tic);
+        DownloadManager dm = getSystemService(DownloadManager.class);
+        boolean seguir = false;
+        for (int i = 0; i < juegos.size() && i < estados.size(); i++) {
+            Datos.Juego j = juegos.get(i);
+            if (j.descarga == 0) continue;
+            seguir = true;
+            if (preparando.contains(j.descarga)) {
+                estados.get(i).setText("Preparando…");
+                continue;
+            }
+            int estado = DownloadManager.STATUS_FAILED;
+            long van = 0, total = 0;
+            String local = null;
+            try (Cursor c = dm.query(new DownloadManager.Query().setFilterById(j.descarga))) {
+                if (c != null && c.moveToFirst()) {
+                    estado = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                    van = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+                    total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                    local = c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI));
+                }
+            }
+            if (estado == DownloadManager.STATUS_SUCCESSFUL && local != null) {
+                terminar(j.descarga, new File(Uri.parse(local).getPath()));
+            } else if (estado == DownloadManager.STATUS_FAILED) {
+                cancelar(j);
+                aviso("Falló la descarga de " + j.nombre + ". Inténtalo otra vez.");
+                cambio();
+                break;
+            } else {
+                int pct = total > 0 ? (int) (van * 100 / total) : 0;
+                barras.get(i).setProgress(pct);
+                estados.get(i).setText(estado == DownloadManager.STATUS_PAUSED
+                        ? "En pausa (esperando internet) " + pct + "%" : "Descargando " + pct + "%");
+            }
+        }
+        cabecera();
+        if (seguir) reloj.postDelayed(tic, 1000);
+    }
+
+    private void terminar(long id, File archivo) {
+        preparando.add(id);
+        File carpetaPortadas = new File(getFilesDir(), "caratulas");
+        new Thread(() -> {
+            File juego = null;
+            String error = null;
+            try {
+                juego = revisar(archivo);
+            } catch (IOException e) {
+                error = e.getMessage();
+                archivo.delete();
+            }
+            File listo = juego;
+            String fallo = error;
+            String portada = listo == null ? "" : Portada.sacar(listo, carpetaPortadas);
+            runOnUiThread(() -> {
+                preparando.remove(id);
+                juegos = Datos.cargar(this);
+                for (Datos.Juego j : juegos) {
+                    if (j.descarga != id) continue;
+                    j.descarga = 0;
+                    if (listo != null) {
+                        j.ruta = listo.getAbsolutePath();
+                        j.peso = listo.length();
+                        if (!portada.isEmpty()) j.caratula = portada;
+                    }
+                }
+                cambio();
+                if (fallo != null) aviso(fallo);
+            });
+        }).start();
+    }
+
+    /** Comprueba lo descargado y, si es .zip, saca el juego y borra el .zip. */
+    private static File revisar(File archivo) throws IOException {
+        try (InputStream in = new FileInputStream(archivo)) {
+            if (in.read() == '<') throw new IOException("MediaFire mandó una página en lugar del juego. Revisa el enlace.");
+        }
+        if (!archivo.getName().toLowerCase().endsWith(".zip")) return archivo;
+        try (ZipInputStream zip = new ZipInputStream(new FileInputStream(archivo))) {
+            ZipEntry e;
+            while ((e = zip.getNextEntry()) != null) {
+                String n = new File(e.getName()).getName();
+                if (!n.toLowerCase().matches(".*\\.(iso|cso|pbp|chd)")) continue;
+                File destino = new File(archivo.getParentFile(), n);
+                try (FileOutputStream out = new FileOutputStream(destino)) {
+                    byte[] b = new byte[1 << 16];
+                    int leidos;
+                    while ((leidos = zip.read(b)) > 0) out.write(b, 0, leidos);
+                } catch (IOException ex) {
+                    destino.delete();
+                    throw new IOException("No se pudo descomprimir (¿falta espacio?)");
+                }
+                archivo.delete();
+                return destino;
+            }
+        }
+        throw new IOException("El .zip no trae ningún juego de PSP.");
+    }
+
+    private void jugar(Datos.Juego j) {
+        boolean propio = j.ruta.contains("/Android/data/" + getPackageName() + "/");
+        if (!propio && !Environment.isExternalStorageManager()) {
             pedirArchivos();
             return;
         }
-        if (Datos.activo(this)) liberar(getPackageName());
+        if (Datos.activo(this)) liberar();
         startActivity(new Intent(this, EmuActivity.class)
-                .putExtra("ruta", ruta).putExtra("sistema", sistema));
-    }
-
-    private String nombreArchivo(Uri uri) {
-        String n = "Juego";
-        try (Cursor c = getContentResolver().query(uri,
-                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-            if (c != null && c.moveToFirst() && c.getString(0) != null) n = c.getString(0);
-        }
-        int punto = n.lastIndexOf('.');
-        return punto > 0 ? n.substring(0, punto) : n;
-    }
-
-    // ---------- Jugar ----------
-
-    private void jugar(Datos.Juego j) {
-        if (j.tipo.equals(Datos.EMU)) {
-            jugarEmulado(j.uri, j.paquete);
-            return;
-        }
-        if (j.tipo.equals(Datos.PSP)) {
-            // Juegos de PSP agregados con la versión anterior.
-            jugarEmulado(Rutas.de(Uri.parse(j.uri)), "psp");
-            return;
-        }
-        String paquete = j.paquete;
-        Intent inicio = getPackageManager().getLaunchIntentForPackage(paquete);
-        if (inicio == null) {
-            aviso("Esa app ya no está instalada.");
-            return;
-        }
-        if (Datos.activo(this)) liberar(paquete);
-        try {
-            if (!j.tipo.equals(Datos.APP)) {
-                Uri uri = Uri.parse(j.uri);
-                Intent ver = new Intent(Intent.ACTION_VIEW)
-                        .setDataAndType(uri, "application/octet-stream")
-                        .setPackage(paquete)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK
-                                | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                ver.setClipData(ClipData.newRawUri("juego", uri));
-                ResolveInfo r = getPackageManager().resolveActivity(ver, 0);
-                if (r != null) {
-                    startActivity(ver);
-                    return;
-                }
-                aviso("Ese emulador no acepta abrir el archivo directo: elige el juego dentro de él.");
-            }
-            startActivity(inicio);
-        } catch (Exception e) {
-            aviso("No se pudo abrir: " + e.getMessage());
-        }
+                .putExtra("ruta", j.ruta).putExtra("sistema", "psp"));
     }
 
     /** Pide cerrar procesos en segundo plano. Android 14+ ya no lo permite con otras apps. */
-    private void liberar(String juego) {
+    private void liberar() {
         if (Build.VERSION.SDK_INT >= 34) return;
         ActivityManager am = getSystemService(ActivityManager.class);
-        Set<String> paquetes = new HashSet<>();
-        for (ResolveInfo r : apps()) paquetes.add(r.activityInfo.packageName);
-        paquetes.remove(juego);
-        paquetes.remove(getPackageName());
-        for (String p : paquetes) am.killBackgroundProcesses(p);
+        List<ResolveInfo> apps = getPackageManager().queryIntentActivities(
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0);
+        for (ResolveInfo r : apps) {
+            String p = r.activityInfo.packageName;
+            if (!p.equals(getPackageName())) am.killBackgroundProcesses(p);
+        }
     }
 
     // ---------- Modo juego ----------
@@ -514,6 +667,14 @@ public class HomeActivity extends Activity {
     }
 
     // ---------- Permisos y control ----------
+
+    private void ajustes() {
+        String[] op = {"Permisos del modo juego", "Botón del control para volver"};
+        new AlertDialog.Builder(this).setTitle("Ajustes").setItems(op, (d, i) -> {
+            if (i == 0) permisos();
+            else elegirCombo();
+        }).show();
+    }
 
     @SuppressWarnings("deprecation")
     private void permisos() {
