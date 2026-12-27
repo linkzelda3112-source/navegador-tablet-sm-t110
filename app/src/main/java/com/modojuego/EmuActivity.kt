@@ -59,8 +59,7 @@ class EmuActivity : ComponentActivity() {
             savesDirectory = carpetaSaves.absolutePath
             saveRAMState = if (archivoSram.exists()) archivoSram.readBytes() else null
             if (sistema.id == "psp") {
-                val hd = Datos.prefs(this@EmuActivity).getBoolean("pspHd", true)
-                variables = arrayOf(Variable("ppsspp_internal_resolution", if (hd) "960x544" else "480x272"))
+                variables = ajustes(perfil())
             }
         }
 
@@ -85,6 +84,22 @@ class EmuActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = menuPausa()
         })
+    }
+
+    /** 0 = calidad, 1 = fluido, 2 = máximo rendimiento. Se guarda por juego. */
+    private fun perfil() = Datos.prefs(this).getInt("perfil-$clave", 1)
+
+    private fun ajustes(p: Int): Array<Variable> {
+        val maximo = p == 2
+        return mapOf(
+            "ppsspp_cpu_core" to "JIT",
+            "ppsspp_fast_memory" to "enabled",
+            "ppsspp_internal_resolution" to if (p == 0) "960x544" else "480x272",
+            "ppsspp_frameskip" to if (maximo) "2" else "disabled",
+            "ppsspp_auto_frameskip" to if (maximo) "enabled" else "disabled",
+            "ppsspp_skip_gpu_readbacks" to if (maximo) "enabled" else "disabled",
+            "ppsspp_lower_resolution_for_effects" to if (maximo) "Aggressive" else "disabled",
+        ).map { Variable(it.key, it.value) }.toTypedArray()
     }
 
     /** Copia una sola vez los archivos que PPSSPP necesita (fuentes, flash0...). */
@@ -130,9 +145,9 @@ class EmuActivity : ComponentActivity() {
     private fun menuPausa() {
         val v = vista ?: return
         val psp = intent.getStringExtra("sistema") == "psp"
-        val hd = Datos.prefs(this).getBoolean("pspHd", true)
+        val nombres = arrayOf("Calidad", "Fluido", "Máximo rendimiento")
         val opciones = mutableListOf("Continuar", "Guardar estado", "Cargar estado", "Reiniciar juego", "Volver al menú")
-        if (psp) opciones.add(if (hd) "Resolución: 2x (cambiar a 1x, más fluido)" else "Resolución: 1x (cambiar a 2x, más nítido)")
+        if (psp) opciones.add("Rendimiento: ${nombres[perfil()]}")
         AlertDialog.Builder(this).setTitle("Pausa").setItems(opciones.toTypedArray()) { _, i ->
             when (i) {
                 1 -> aviso(
@@ -150,12 +165,22 @@ class EmuActivity : ComponentActivity() {
                 )
                 3 -> v.reset()
                 4 -> finish()
-                5 -> {
-                    Datos.prefs(this).edit().putBoolean("pspHd", !hd).apply()
-                    aviso("Se aplica al volver a abrir el juego")
-                }
+                5 -> AlertDialog.Builder(this).setTitle("Rendimiento (se cierra el juego)")
+                    .setSingleChoiceItems(nombres, perfil()) { d, p ->
+                        d.dismiss()
+                        cambiarPerfil(p)
+                    }.show()
             }
         }.show()
+    }
+
+    /** Guarda la partida y vuelve a abrir el juego en un proceso nuevo con los ajustes elegidos. */
+    private fun cambiarPerfil(p: Int) {
+        if (p == perfil()) return
+        guardarSram()
+        Datos.prefs(this).edit().putInt("perfil-$clave", p).commit()
+        aviso("Listo. Abre el juego otra vez para aplicar el cambio.")
+        finish()
     }
 
     private fun aviso(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
