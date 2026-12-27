@@ -99,6 +99,9 @@ class EmuActivity : ComponentActivity() {
             "ppsspp_auto_frameskip" to if (maximo) "enabled" else "disabled",
             "ppsspp_skip_gpu_readbacks" to if (maximo) "enabled" else "disabled",
             "ppsspp_lower_resolution_for_effects" to if (maximo) "Aggressive" else "disabled",
+            "ppsspp_texture_scaling_level" to "disabled",
+            "ppsspp_texture_anisotropic_filtering" to if (p == 0) "16x" else "disabled",
+            "ppsspp_inflight_frames" to if (maximo) "Up to 2" else "Up to 1",
         ).map { Variable(it.key, it.value) }.toTypedArray()
     }
 
