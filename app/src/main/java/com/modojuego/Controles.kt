@@ -91,20 +91,40 @@ class Controles(
             return
         }
         botones.forEach { dibujar(c, it) }
-        pintura.color = Color.argb(60, 255, 255, 255)
         val g = cruzR / 3f
-        c.drawRect(cruzX - g, cruzY - cruzR, cruzX + g, cruzY + cruzR, pintura)
-        c.drawRect(cruzX - cruzR, cruzY - g, cruzX - g, cruzY + g, pintura)
-        c.drawRect(cruzX + g, cruzY - g, cruzX + cruzR, cruzY + g, pintura)
+        // Cada flecha se enciende al tocarla.
+        fun flecha(codigo: Int, l: Float, t: Float, r: Float, b: Float) {
+            pintura.color = color(codigo in presionadas)
+            c.drawRect(l, t, r, b, pintura)
+        }
+        flecha(KeyEvent.KEYCODE_DPAD_UP, cruzX - g, cruzY - cruzR, cruzX + g, cruzY - g)
+        flecha(KeyEvent.KEYCODE_DPAD_DOWN, cruzX - g, cruzY + g, cruzX + g, cruzY + cruzR)
+        flecha(KeyEvent.KEYCODE_DPAD_LEFT, cruzX - cruzR, cruzY - g, cruzX - g, cruzY + g)
+        flecha(KeyEvent.KEYCODE_DPAD_RIGHT, cruzX + g, cruzY - g, cruzX + cruzR, cruzY + g)
+        pintura.color = color(false)
+        c.drawRect(cruzX - g, cruzY - g, cruzX + g, cruzY + g, pintura)
         if (psp) {
+            // Palanca: base fija y perilla que se mueve con el dedo.
+            val enUso = perillaX != 0f || perillaY != 0f
+            pintura.color = Color.argb(50, 255, 255, 255)
             c.drawCircle(palX, palY, palR, pintura)
-            pintura.color = Color.argb(150, 255, 255, 255)
-            c.drawCircle(palX + perillaX * palR, palY + perillaY * palR, palR / 2.2f, pintura)
+            pintura.style = Paint.Style.STROKE
+            pintura.strokeWidth = palR * 0.07f
+            pintura.color = Color.argb(160, 255, 255, 255)
+            c.drawCircle(palX, palY, palR, pintura)
+            pintura.style = Paint.Style.FILL
+            val x = palX + perillaX * palR * 0.75f
+            val y = palY + perillaY * palR * 0.75f
+            pintura.color = if (enUso) Color.argb(230, 0, 229, 255) else Color.argb(150, 255, 255, 255)
+            c.drawCircle(x, y, palR * 0.55f, pintura)
         }
     }
 
+    private fun color(encendido: Boolean) =
+        if (encendido) Color.argb(220, 0, 229, 255) else Color.argb(60, 255, 255, 255)
+
     private fun dibujar(c: Canvas, b: Boton) {
-        pintura.color = Color.argb(if (b.codigo in presionadas) 150 else 60, 255, 255, 255)
+        pintura.color = color(b.codigo in presionadas)
         c.drawCircle(b.x, b.y, b.r, pintura)
         pintura.color = Color.argb(200, 255, 255, 255)
         pintura.textSize = if (b.texto.length > 2) b.r * 0.45f else b.r * 0.9f
