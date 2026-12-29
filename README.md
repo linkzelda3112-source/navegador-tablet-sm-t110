@@ -7,7 +7,7 @@ Motor pequeño para juegos Android: Java + OpenGL ES 2.0, sin librerías. Androi
 1. Una clase que herede de `Scene`: `init()` arma el mundo, `update(dt, input)` lo mueve.
 2. Una `Activity` que herede de `GameActivity` y devuelva esa escena.
 
-Ejemplo completo: `app/src/main/java/com/motor3d/demo/CoinScene.java`.
+Ejemplo completo: `app/src/main/java/com/motor3d/demo/DuelScene.java`.
 
 ## Agregar tus modelos
 
@@ -33,8 +33,9 @@ En `update()`: `player.pose("pierna_izq", 30, 0, 0);`
 - Modelos `.obj` con colores, materiales e imágenes; cubo y esfera.
 - Sombras reales (`shadows = false` para apagarlas en equipos lentos), luz y niebla.
 - Posición, rotación, tamaño, color, colisiones por cajas y cámara que sigue.
-- Joystick táctil, botón de acción y texto en pantalla.
+- Joystick, hasta 3 botones, barras, texto y destellos en pantalla.
+- Efectos de luz (`additive`) y sonidos de `assets/sounds`.
 
 ## Aún no incluye
 
-Sonido, animaciones importadas con huesos, formatos `.glb`/`.fbx` ni física avanzada.
+Música, animaciones importadas con huesos, formatos `.glb`/`.fbx` ni física avanzada.

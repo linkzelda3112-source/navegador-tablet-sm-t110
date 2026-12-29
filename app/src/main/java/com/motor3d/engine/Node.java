@@ -8,6 +8,8 @@ public class Node {
     public float sx = 1, sy = 1, sz = 1;
     public float r = 1, g = 1, b = 1;
     public boolean visible = true;
+    public boolean additive;          // efectos de luz: fuego, energía, chispas
+    public float alpha = 1;           // solo para efectos (additive)
     final java.util.Map<String, float[]> poses = new java.util.HashMap<>();
 
     /** Gira una pieza del modelo (grupo "o" del .obj) sobre su pivote, en grados. */

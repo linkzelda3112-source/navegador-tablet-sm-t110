@@ -22,7 +22,7 @@ class Renderer3D implements GLSurfaceView.Renderer {
     private static final String PRECISION =
         "\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n";
     private static final String FS = PRECISION +
-        "uniform vec3 uColor, uSky, uLight; uniform sampler2D uTex, uShadow; uniform float uShadowOn, uGlow;" +
+        "uniform vec3 uColor, uSky, uLight; uniform sampler2D uTex, uShadow; uniform float uShadowOn, uGlow, uAlpha; uniform vec3 uSun, uAmbient;" +
         "varying vec3 vNormal; varying vec4 vShadow; varying vec2 vUv; varying float vFog;" +
         "float lit(vec2 uv, float depth){" +
         " float near = dot(texture2D(uShadow, uv), vec4(1.0, 1.0/255.0, 1.0/65025.0, 1.0/16581375.0));" +
@@ -34,8 +34,8 @@ class Renderer3D implements GLSurfaceView.Renderer {
         "  float depth = p.z - max(0.004 * (1.0 - ndl), 0.0012); float t = 1.0 / " + SHADOW_SIZE + ".0;" +
         "  sun = (lit(p.xy, depth) + lit(p.xy + vec2(t,0.0), depth) +" +
         "         lit(p.xy + vec2(0.0,t), depth) + lit(p.xy + vec2(t,t), depth)) * 0.25; }" +
-        " vec3 color = tex.rgb * uColor * mix(0.4 + 0.6 * ndl * sun, 1.0, uGlow);" +
-        " gl_FragColor = vec4(mix(color, uSky, vFog), 1.0); }";
+        " vec3 color = tex.rgb * uColor * mix(uAmbient + uSun * ndl * sun, vec3(1.0), uGlow);" +
+        " gl_FragColor = vec4(mix(color, uSky, vFog), uAlpha); }";
     private static final String DEPTH_VS =
         "uniform mat4 uMvp; attribute vec3 aPos; void main(){ gl_Position = uMvp * vec4(aPos,1.0); }";
     private static final String DEPTH_FS = PRECISION +
@@ -46,7 +46,7 @@ class Renderer3D implements GLSurfaceView.Renderer {
     private final Input input;
     private final Runnable afterFrame;
     private int program, depthProgram, generation, width, height;
-    private int aPos, aNormal, aUv, uMvp, uModel, uNormal, uLightVp, uLight, uEye, uFog, uColor, uSky, uShadowOn, uGlow;
+    private int aPos, aNormal, aUv, uMvp, uModel, uNormal, uLightVp, uLight, uEye, uFog, uColor, uSky, uShadowOn, uGlow, uAlpha, uSun, uAmbient;
     private int dPos, dMvp, shadowFbo, shadowTex;
     private boolean canShadow, started;
     private Texture white;
@@ -90,7 +90,7 @@ class Renderer3D implements GLSurfaceView.Renderer {
         aUv = GLES20.glGetAttribLocation(program, "aUv");
         uMvp = loc("uMvp"); uModel = loc("uModel"); uNormal = loc("uNormal"); uLightVp = loc("uLightVp");
         uLight = loc("uLight"); uEye = loc("uEye"); uFog = loc("uFog"); uColor = loc("uColor");
-        uSky = loc("uSky"); uShadowOn = loc("uShadowOn"); uGlow = loc("uGlow");
+        uSky = loc("uSky"); uShadowOn = loc("uShadowOn"); uGlow = loc("uGlow"); uAlpha = loc("uAlpha"); uSun = loc("uSun"); uAmbient = loc("uAmbient");
         GLES20.glUseProgram(program);
         GLES20.glUniform1i(loc("uTex"), 0);
         GLES20.glUniform1i(loc("uShadow"), 1);
@@ -199,8 +199,24 @@ class Renderer3D implements GLSurfaceView.Renderer {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         enable(aPos, true); enable(aNormal, true); enable(aUv, true);
 
+        GLES20.glUniform3f(uSun, scene.sunR, scene.sunG, scene.sunB);
+        GLES20.glUniform3f(uAmbient, scene.ambientR, scene.ambientG, scene.ambientB);
+        drawNodes(false);
+        // efectos encima: suman luz y no tapan a los demás
+        GLES20.glEnable(GLES20.GL_BLEND);
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE);
+        GLES20.glDepthMask(false);
+        GLES20.glUniform3f(uSky, 0, 0, 0);
+        drawNodes(true);
+        GLES20.glDepthMask(true);
+        GLES20.glDisable(GLES20.GL_BLEND);
+        afterFrame.run();
+    }
+
+    private void drawNodes(boolean additive) {
         for (Node n : scene.nodes) {
-            if (!n.visible) continue;
+            if (!n.visible || n.additive != additive) continue;
+            GLES20.glUniform1f(uAlpha, n.alpha);
             for (Mesh m : n.parts) {
                 transform(n, m);
                 Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
@@ -213,12 +229,11 @@ class Renderer3D implements GLSurfaceView.Renderer {
                 else GLES20.glEnable(GLES20.GL_CULL_FACE);
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, (m.texture != null ? m.texture : white).id(generation));
                 GLES20.glUniform3f(uColor, n.r * m.r, n.g * m.g, n.b * m.b);
-                GLES20.glUniform1f(uGlow, m.glow ? 1 : 0);
+                GLES20.glUniform1f(uGlow, additive || m.glow ? 1 : 0);
                 m.bind(generation, aPos, aNormal, aUv);
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, m.count());
             }
         }
-        afterFrame.run();
     }
 
     private void drawShadowMap() {
@@ -232,7 +247,7 @@ class Renderer3D implements GLSurfaceView.Renderer {
         enable(aPos, false); enable(aNormal, false); enable(aUv, false);
         enable(dPos, true);
         for (Node n : scene.nodes) {
-            if (!n.visible) continue;
+            if (!n.visible || n.additive) continue;
             for (Mesh m : n.parts) {
                 transform(n, m);
                 Matrix.multiplyMM(mvp, 0, lightVp, 0, model, 0);

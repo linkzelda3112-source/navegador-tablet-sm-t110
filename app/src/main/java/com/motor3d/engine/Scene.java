@@ -16,6 +16,16 @@ public abstract class Scene {
     public float skyR = 0.55f, skyG = 0.75f, skyB = 0.95f;
     public float fogNear = 18, fogFar = 45;
     public volatile String hud = "";
+    public volatile String banner = "";                  // texto grande al centro
+    public float sunR = 0.6f, sunG = 0.6f, sunB = 0.6f;
+    public float ambientR = 0.4f, ambientG = 0.4f, ambientB = 0.4f;
+    public volatile String[] buttons = {};               // botones a la derecha
+    public final float[] bars = {-1, -1, -1};            // vida, energía, jefe (0..1; -1 oculta)
+    public volatile int flash;                           // color ARGB que cubre la pantalla
+    Sound sound;
+
+    /** Reproduce assets/sounds/nombre.wav */
+    public void play(String name) { if (sound != null) sound.play(name); }
 
     public boolean shadows = true;
     public float shadowArea = 14;                        // medio lado de la zona con sombras
