@@ -19,17 +19,22 @@ class Models {
         List<float[]> v = new ArrayList<>(), vt = new ArrayList<>(), vn = new ArrayList<>();
         Map<String, Material> materials = new HashMap<>();
         Map<String, List<Float>> parts = new LinkedHashMap<>();
-        String current = "";
+        Map<String, float[]> pivots = new HashMap<>();
+        String current = "", part = "";
         for (String line : lines(assets, path)) {
             String[] t = line.split("\\s+");
             if (t[0].equals("v")) v.add(floats(t));
+            else if (t[0].equals("#pivot")) pivots.put(t[1], new float[]{
+                Float.parseFloat(t[2]), Float.parseFloat(t[3]), Float.parseFloat(t[4])});
+            else if (t[0].equals("o")) part = rest(line);
             else if (t[0].equals("vt")) vt.add(floats(t));
             else if (t[0].equals("vn")) vn.add(floats(t));
             else if (t[0].equals("mtllib")) readMtl(assets, dir, rest(line), materials);
             else if (t[0].equals("usemtl")) current = rest(line);
             else if (t[0].equals("f")) {
-                List<Float> out = parts.get(current);
-                if (out == null) parts.put(current, out = new ArrayList<>());
+                String key = part + "\n" + current;
+                List<Float> out = parts.get(key);
+                if (out == null) parts.put(key, out = new ArrayList<>());
                 for (int i = 2; i < t.length - 1; i++) {
                     String[][] s = {t[1].split("/"), t[i].split("/"), t[i + 1].split("/")};
                     float[][] p = new float[3][];
@@ -62,7 +67,8 @@ class Models {
 
         Mesh[] meshes = new Mesh[data.size()];
         int m = 0;
-        for (String name : parts.keySet()) {
+        for (String key : parts.keySet()) {
+            String[] names = key.split("\n", -1);
             float[] a = data.get(m);
             for (int i = 0; i < a.length; i += 8)
                 for (int k = 0; k < 3; k++) a[i + k] = (a[i + k] - (min[k] + max[k]) / 2) / size;
@@ -71,7 +77,14 @@ class Models {
             mesh.h = (max[1] - min[1]) / size;
             mesh.d = (max[2] - min[2]) / size;
             mesh.doubleSided = true;
-            Material mat = materials.get(name);
+            mesh.part = names[0];
+            float[] pivot = pivots.get(names[0]);
+            if (pivot != null) {
+                mesh.px = (pivot[0] - (min[0] + max[0]) / 2) / size;
+                mesh.py = (pivot[1] - (min[1] + max[1]) / 2) / size;
+                mesh.pz = (pivot[2] - (min[2] + max[2]) / 2) / size;
+            }
+            Material mat = materials.get(names[1]);
             if (mat != null) { mesh.r = mat.r; mesh.g = mat.g; mesh.b = mat.b; mesh.texture = mat.texture; mesh.glow = mat.glow; }
             meshes[m++] = mesh;
         }

@@ -1,0 +1,12 @@
+newmtl brillo
+Kd 1.000 0.550 0.080
+Ke 1.000 0.550 0.080
+newmtl madera
+Kd 0.400 0.210 0.110
+newmtl metal
+Kd 0.300 0.290 0.310
+newmtl metal_claro
+Kd 0.550 0.540 0.570
+newmtl oro
+Kd 1.000 0.800 0.200
+Ke 1.000 0.800 0.200

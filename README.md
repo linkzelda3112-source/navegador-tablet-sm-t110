@@ -23,6 +23,11 @@ add(new Node(model("models/casa.obj")).at(2, 0, -3).size(4).onFloor());
 
 `models/demonio.obj` (guerrero demonio con espada y escudo) se genera con `python3 tools/demonio.py`.
 
+## Animar piezas
+
+En el `.obj` cada grupo `o nombre` es una pieza y la línea `#pivot nombre x y z` marca su articulación.
+En `update()`: `player.pose("pierna_izq", 30, 0, 0);`
+
 ## Qué incluye
 
 - Modelos `.obj` con colores, materiales e imágenes; cubo y esfera.
@@ -32,4 +37,4 @@ add(new Node(model("models/casa.obj")).at(2, 0, -3).size(4).onFloor());
 
 ## Aún no incluye
 
-Sonido, animaciones de modelos, formatos `.glb`/`.fbx` ni física avanzada.
+Sonido, animaciones importadas con huesos, formatos `.glb`/`.fbx` ni física avanzada.

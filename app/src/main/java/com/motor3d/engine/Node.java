@@ -8,6 +8,14 @@ public class Node {
     public float sx = 1, sy = 1, sz = 1;
     public float r = 1, g = 1, b = 1;
     public boolean visible = true;
+    final java.util.Map<String, float[]> poses = new java.util.HashMap<>();
+
+    /** Gira una pieza del modelo (grupo "o" del .obj) sobre su pivote, en grados. */
+    public void pose(String part, float rx, float ry, float rz) {
+        float[] a = poses.get(part);
+        if (a == null) poses.put(part, a = new float[3]);
+        a[0] = rx; a[1] = ry; a[2] = rz;
+    }
 
     public Node(Mesh... parts) { this.parts = parts; }
 

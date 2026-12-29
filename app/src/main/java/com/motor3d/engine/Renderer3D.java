@@ -152,6 +152,18 @@ class Renderer3D implements GLSurfaceView.Renderer {
         Matrix.scaleM(model, 0, n.sx, n.sy, n.sz);
     }
 
+    /** Matriz de una pieza: la del objeto más el giro de la articulación. */
+    private void transform(Node n, Mesh m) {
+        transform(n);
+        float[] a = n.poses.get(m.part);
+        if (a == null) return;
+        Matrix.translateM(model, 0, m.px, m.py, m.pz);
+        Matrix.rotateM(model, 0, a[1], 0, 1, 0);
+        Matrix.rotateM(model, 0, a[0], 1, 0, 0);
+        Matrix.rotateM(model, 0, a[2], 0, 0, 1);
+        Matrix.translateM(model, 0, -m.px, -m.py, -m.pz);
+    }
+
     @Override public void onDrawFrame(GL10 gl) {
         long now = System.nanoTime();
         float dt = Math.min((now - last) / 1e9f, 0.05f); // evita saltos tras una pausa
@@ -189,14 +201,14 @@ class Renderer3D implements GLSurfaceView.Renderer {
 
         for (Node n : scene.nodes) {
             if (!n.visible) continue;
-            transform(n);
-            Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
-            Matrix.invertM(inv, 0, model, 0);
-            Matrix.transposeM(nm, 0, inv, 0);
-            GLES20.glUniformMatrix4fv(uMvp, 1, false, mvp, 0);
-            GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0);
-            GLES20.glUniformMatrix4fv(uNormal, 1, false, nm, 0);
             for (Mesh m : n.parts) {
+                transform(n, m);
+                Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
+                Matrix.invertM(inv, 0, model, 0);
+                Matrix.transposeM(nm, 0, inv, 0);
+                GLES20.glUniformMatrix4fv(uMvp, 1, false, mvp, 0);
+                GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0);
+                GLES20.glUniformMatrix4fv(uNormal, 1, false, nm, 0);
                 if (m.doubleSided) GLES20.glDisable(GLES20.GL_CULL_FACE);
                 else GLES20.glEnable(GLES20.GL_CULL_FACE);
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, (m.texture != null ? m.texture : white).id(generation));
@@ -221,10 +233,10 @@ class Renderer3D implements GLSurfaceView.Renderer {
         enable(dPos, true);
         for (Node n : scene.nodes) {
             if (!n.visible) continue;
-            transform(n);
-            Matrix.multiplyMM(mvp, 0, lightVp, 0, model, 0);
-            GLES20.glUniformMatrix4fv(dMvp, 1, false, mvp, 0);
             for (Mesh m : n.parts) {
+                transform(n, m);
+                Matrix.multiplyMM(mvp, 0, lightVp, 0, model, 0);
+                GLES20.glUniformMatrix4fv(dMvp, 1, false, mvp, 0);
                 m.bind(generation, dPos, -1, -1);
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, m.count());
             }

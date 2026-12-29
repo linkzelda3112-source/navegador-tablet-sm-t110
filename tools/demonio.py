@@ -5,9 +5,15 @@ COLORS = {
     'piel': (.78,.22,.16), 'pelo': (.13,.09,.09), 'cuerno': (.52,.09,.09), 'metal': (.30,.29,.31),
     'metal_claro': (.55,.54,.57), 'tela': (.16,.13,.13), 'cuero': (.33,.18,.10), 'madera': (.40,.21,.11),
     'ala': (.62,.25,.21), 'hueso_ala': (.36,.10,.10), 'ojo': (1,.72,.10), 'negro': (.05,.03,.03),
-    'colmillo': (.95,.92,.85), 'brillo': (1,.55,.08), 'calavera': (.47,.43,.40),
+    'colmillo': (.95,.92,.85), 'brillo': (1,.55,.08), 'calavera': (.47,.43,.40), 'oro': (1,.80,.20),
 }
-V, N, F = [], [], {m: [] for m in COLORS}
+V, N, F, PIVOTS = [], [], {}, {}
+GROUP = 'cuerpo'
+
+def part(name, pivot=None):
+    global GROUP
+    GROUP = name
+    if pivot: PIVOTS[name] = pivot
 
 def add(a, b): return tuple(x+y for x, y in zip(a, b))
 def sub(a, b): return tuple(x-y for x, y in zip(a, b))
@@ -22,7 +28,7 @@ def tri(mat, p, n=None):
         n = [unit(cross(sub(p[1], p[0]), sub(p[2], p[0])))]*3
     i = len(V)
     V.extend(p); N.extend(n)
-    F[mat].append((i+1, i+2, i+3))
+    F.setdefault(GROUP, {}).setdefault(mat, []).append((i+1, i+2, i+3))
 
 def ball(mat, c, r, seg=12, rings=8):
     def pt(i, j):
@@ -94,11 +100,13 @@ X, Y = (1,0,0), (0,1,0)
 
 # Piernas y botas
 for s in (-1, 1):
+    part('pierna_der' if s < 0 else 'pierna_izq', (.17*s,1.02,0))
     tube('tela', [(.17*s,1.02,0), (.20*s,.62,.02)], [.14,.11])
     tube('metal', [(.20*s,.64,.02), (.23*s,.14,0)], [.12,.10])
     ball('metal_claro', (.20*s,.62,.10), (.10,.11,.07))
     ball('metal', (.24*s,.09,.08), (.13,.09,.21))
 # Torso, cinturón y faldón
+part('cuerpo')
 tube('metal', [(0,1.02,0), (0,1.18,0), (0,1.45,0), (0,1.62,0)], [.24,.24,.33,.20], 12)
 plate('metal_claro', [(-.22,.10),(.22,.10),(.17,-.05),(0,-.16),(-.17,-.05)], (0,1.42,.31), X, Y, .06)
 tube('cuero', [(0,1.00,0), (0,1.10,0)], [.29,.28], 12)
@@ -113,10 +121,12 @@ for s in (-1, 1):
         tube('metal_claro', [(.45*s,1.64,dz), (.55*s,1.80,dz)], [.05,0], 6)
 # Brazos: derecho (x negativa) con espada, izquierdo con escudo
 for s in (-1, 1):
+    part('brazo_der' if s < 0 else 'brazo_izq', (.40*s,1.48,0))
     tube('piel', [(.40*s,1.48,0), (.52*s,1.22,.02)], [.09,.08])
     tube('metal', [(.52*s,1.23,.02), (.58*s,.98,.16)], [.11,.09])
     ball('piel', (.59*s,.93,.18), (.09,.09,.09), 8, 6)
 # Cabeza, orejas, cara
+part('cuerpo')
 ball('piel', (0,2.02,0), (.37,.35,.33), 16, 12)
 for s in (-1, 1):
     plate('piel', [(0,.09),(.27*s,.10),(.02*s,-.09)], (.32*s,2.02,-.02), X, Y, .06)
@@ -137,6 +147,7 @@ for x, y, z, dx, dy in [(-.22,2.30,.22,-.12,-.06),(-.08,2.34,.27,-.10,-.10),(.07
 # Alas
 for s in (-1, 1):
     origin, u = (.15*s,1.52,-.30), (s,0,-.22)
+    part('ala_der' if s < 0 else 'ala_izq', origin)
     wing = [(0,0),(.30,.42),(.62,.62),(1.18,.45),(1.02,.22),(1.10,-.22),(.80,-.04),(.72,-.45),(.48,-.14),(.30,-.40),(.16,-.12)]
     plate('ala', wing, origin, u, Y, .025)
     def P(p): return add(add(origin, mul(u, p[0])), mul(Y, p[1]))
@@ -145,11 +156,13 @@ for s in (-1, 1):
         tube('hueso_ala', [P((.62,.62)), P(tip)], [.03,.008], 5)
     tube('colmillo', [P((.62,.62)), P((.64,.78))], [.035,0], 5)
 # Cola
+part('cola', (0,1.00,-.22))
 tail = [(0,1.00,-.22), (.10,.68,-.48), (.32,.46,-.55), (.60,.45,-.42), (.80,.66,-.28)]
 tube('cuerno', tail, [.075,.062,.05,.04,.03])
 plate('cuerno', [(-.13,-.02),(.03,.20),(.10,-.09),(.01,-.03)], (.80,.66,-.28), X, Y, .04)
 
 # Espada con runas, en la mano derecha
+part('brazo_der')
 g = (-.59,.93,.19)
 d = unit((-.55,-.50,.67))
 side = unit(cross(d, (0,0,1)))
@@ -167,6 +180,7 @@ for i in range(4):
                         [(-.07,.045),(-.02,.045),(.07,-.045),(.02,-.045)], o, d, side, .012)
 
 # Escudo con cabeza de carnero, en el brazo izquierdo
+part('brazo_izq')
 o = (.62,1.02,.36)
 u, v = unit((1,0,-.30)), Y
 n = unit(cross(u, v))
@@ -185,16 +199,44 @@ for s in (-1, 1):
 for x in (-.19, .20):
     plate('brillo', [(-.01,.12),(.015,.02),(-.015,-.03),(.005,-.13),(.03,-.02),(.012,.03)], S(x,-.02,.062), u, v, .012)
 
-out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../app/src/main/assets/models/demonio')
-with open(out + '.obj', 'w') as f:
-    f.write('mtllib demonio.mtl\n')
-    f.writelines('v %.4f %.4f %.4f\n' % p for p in V)
-    f.writelines('vn %.3f %.3f %.3f\n' % p for p in N)
-    for m, faces in F.items():
-        f.write('usemtl %s\n' % m)
-        f.writelines('f %d//%d %d//%d %d//%d\n' % (a, a, b, b, c, c) for a, b, c in faces)
-with open(out + '.mtl', 'w') as f:
-    for m, c in COLORS.items():
-        f.write('newmtl %s\nKd %.3f %.3f %.3f\n' % ((m,) + c))
-        if m in ('brillo', 'ojo'): f.write('Ke %.3f %.3f %.3f\n' % c)
-print(sum(map(len, F.values())), 'triángulos')
+def save(name):
+    """Escribe el modelo con sus piezas y empieza uno nuevo."""
+    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../app/src/main/assets/models/' + name)
+    used = sorted({m for g in F.values() for m in g})
+    with open(out + '.obj', 'w') as f:
+        f.write('mtllib %s.mtl\n' % name)
+        f.writelines('#pivot %s %.4f %.4f %.4f\n' % ((g,) + p) for g, p in PIVOTS.items())
+        f.writelines('v %.4f %.4f %.4f\n' % p for p in V)
+        f.writelines('vn %.3f %.3f %.3f\n' % p for p in N)
+        for g, mats in F.items():
+            f.write('o %s\n' % g)
+            for m, faces in mats.items():
+                f.write('usemtl %s\n' % m)
+                f.writelines('f %d//%d %d//%d %d//%d\n' % (a, a, b, b, c, c) for a, b, c in faces)
+    with open(out + '.mtl', 'w') as f:
+        for m in used:
+            c = COLORS[m]
+            f.write('newmtl %s\nKd %.3f %.3f %.3f\n' % ((m,) + c))
+            if m in ('brillo', 'ojo', 'oro'): f.write('Ke %.3f %.3f %.3f\n' % c)
+    print(name, sum(len(l) for g in F.values() for l in g.values()), 'triángulos')
+    V.clear(); N.clear(); F.clear(); PIVOTS.clear()
+
+save('demonio')
+
+# ---- Cofre: la tapa gira sobre la bisagra trasera ----
+def box(mat, c, size):
+    x, y, z = c; w, h, d = size
+    plate(mat, [(-w/2,-h/2),(w/2,-h/2),(w/2,h/2),(-w/2,h/2)], (x,y,z), X, Y, d)
+
+part('base')
+box('madera', (0,.30,0), (1.20,.60,.80))
+for x in (-.45, .45): box('metal', (x,.30,0), (.12,.64,.84))
+box('metal_claro', (0,.58,0), (1.24,.07,.84))
+box('oro', (0,.64,0), (.95,.05,.55))
+part('tapa', (0,.62,-.40))
+lid = [(-.40,.62),(.40,.62),(.38,.80),(.24,.93),(0,.98),(-.24,.93),(-.38,.80)]
+plate('madera', lid, (0,0,0), (0,0,1), Y, 1.20)
+for x in (-.45, .45): plate('metal', [(a*1.04, .62+(b-.62)*1.06) for a, b in lid], (x,0,0), (0,0,1), Y, .12)
+box('metal_claro', (0,.62,.42), (.22,.24,.05))
+ball('brillo', (0,.60,.46), (.04,.05,.02), 8, 6)
+save('cofre')
