@@ -232,6 +232,7 @@ class DuelScene extends Scene {
         if (target != null) {
             player.ry = (float) Math.toDegrees(Math.atan2(target.x - player.x, target.z - player.z));
             float lunge = Math.max(0, Math.min(best - 1.4f, 1.4f)); // acercarse de un salto
+            if (best < 0.01f) best = 1; // encima del enemigo: evita dividir entre cero
             player.x += (target.x - player.x) / best * lunge;
             player.z += (target.z - player.z) / best * lunge;
         }
