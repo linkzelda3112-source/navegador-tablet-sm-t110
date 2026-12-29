@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ motor-3d ]
   workflow_dispatch: {}
 
 permissions:
@@ -40,12 +40,12 @@ jobs:
       - name: Subir APK como resultado
         uses: actions/upload-artifact@v4
         with:
-          name: sendero-del-errante-apk
+          name: motor3d-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
       - name: Renombrar APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk sendero-del-errante.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk motor3d-demo.apk
 
       - name: Preparar el changelog (mensaje del commit sin las líneas de atribución interna)
         id: changelog
@@ -60,14 +60,15 @@ jobs:
       - name: Publicar como Release descargable
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: sendero-v1.0.0
-          name: Sendero del Errante v1.0.0
+          tag_name: motor3d-v0.1.0
+          name: Motor 3D v0.1.0
           body: |
-            Descarga sendero-del-errante.apk y ábrelo en el teléfono para instalar (APK de depuración,
-            generado automáticamente desde este cambio en main).
+            Descarga motor3d-demo.apk y ábrelo en el teléfono para instalar (APK de depuración,
+            generado automáticamente desde la rama motor-3d).
 
             ${{ steps.changelog.outputs.message }}
-          files: sendero-del-errante.apk
-          make_latest: true
+          files: motor3d-demo.apk
+          target_commitish: ${{ github.sha }}
+          make_latest: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
