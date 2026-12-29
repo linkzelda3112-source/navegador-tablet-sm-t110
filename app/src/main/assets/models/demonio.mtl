@@ -1,0 +1,32 @@
+newmtl piel
+Kd 0.780 0.220 0.160
+newmtl pelo
+Kd 0.130 0.090 0.090
+newmtl cuerno
+Kd 0.520 0.090 0.090
+newmtl metal
+Kd 0.300 0.290 0.310
+newmtl metal_claro
+Kd 0.550 0.540 0.570
+newmtl tela
+Kd 0.160 0.130 0.130
+newmtl cuero
+Kd 0.330 0.180 0.100
+newmtl madera
+Kd 0.400 0.210 0.110
+newmtl ala
+Kd 0.620 0.250 0.210
+newmtl hueso_ala
+Kd 0.360 0.100 0.100
+newmtl ojo
+Kd 1.000 0.720 0.100
+Ke 1.000 0.720 0.100
+newmtl negro
+Kd 0.050 0.030 0.030
+newmtl colmillo
+Kd 0.950 0.920 0.850
+newmtl brillo
+Kd 1.000 0.550 0.080
+Ke 1.000 0.550 0.080
+newmtl calavera
+Kd 0.470 0.430 0.400

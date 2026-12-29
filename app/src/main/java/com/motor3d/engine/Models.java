@@ -11,6 +11,7 @@ class Models {
     private static class Material {
         float r = 1, g = 1, b = 1;
         Texture texture;
+        boolean glow;
     }
 
     static Mesh[] load(AssetManager assets, String path) throws IOException {
@@ -71,7 +72,7 @@ class Models {
             mesh.d = (max[2] - min[2]) / size;
             mesh.doubleSided = true;
             Material mat = materials.get(name);
-            if (mat != null) { mesh.r = mat.r; mesh.g = mat.g; mesh.b = mat.b; mesh.texture = mat.texture; }
+            if (mat != null) { mesh.r = mat.r; mesh.g = mat.g; mesh.b = mat.b; mesh.texture = mat.texture; mesh.glow = mat.glow; }
             meshes[m++] = mesh;
         }
         return meshes;
@@ -84,6 +85,7 @@ class Models {
             if (t[0].equals("newmtl")) out.put(rest(line), m = new Material());
             else if (m == null) continue;
             else if (t[0].equals("Kd")) { float[] c = floats(t); m.r = c[0]; m.g = c[1]; m.b = c[2]; }
+            else if (t[0].equals("Ke")) { float[] c = floats(t); m.glow = c[0] + c[1] + c[2] > 0; }
             else if (t[0].equals("map_Kd")) {
                 // muchos programas guardan la ruta completa de la PC: solo sirve el nombre
                 String name = t[t.length - 1].replace('\\', '/');

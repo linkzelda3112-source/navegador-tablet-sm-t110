@@ -60,8 +60,8 @@ jobs:
       - name: Publicar como Release descargable
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: motor3d-v0.2.0
-          name: Motor 3D v0.2.0
+          tag_name: motor3d-v0.3.0
+          name: Motor 3D v0.3.0
           body: |
             Descarga motor3d-demo.apk y ábrelo en el teléfono para instalar (APK de depuración,
             generado automáticamente desde la rama motor-3d).

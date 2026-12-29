@@ -12,7 +12,7 @@ public class Mesh {
 
     float r = 1, g = 1, b = 1;          // color del material
     Texture texture;
-    boolean doubleSided;
+    boolean doubleSided, glow;         // glow: brilla, no le afectan las sombras
     float w = 1, h = 1, d = 1;          // tamaño de la figura completa, para colisiones
 
     public Mesh(float[] data) { this.data = data; }

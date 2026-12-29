@@ -19,6 +19,10 @@ add(new Node(model("models/casa.obj")).at(2, 0, -3).size(4).onFloor());
 
 `size(4)` hace que su lado mayor mida 4 unidades, sin importar la escala original.
 
+## Protagonista
+
+`models/demonio.obj` (guerrero demonio con espada y escudo) se genera con `python3 tools/demonio.py`.
+
 ## Qué incluye
 
 - Modelos `.obj` con colores, materiales e imágenes; cubo y esfera.

@@ -3,13 +3,13 @@ package com.motor3d.demo;
 import com.motor3d.engine.*;
 import java.util.*;
 
-/** Juego de prueba: junta las monedas y esquiva los bloques rojos. */
+/** Juego de prueba: el guerrero demonio junta monedas y destruye bloques con su espada. */
 class CoinScene extends Scene {
     private static final float HALF = 9;
     private Node player;
     private final List<Node> coins = new ArrayList<>(), enemies = new ArrayList<>();
     private final Random random = new Random();
-    private float speedY, time;
+    private float attack, time;     // attack: segundos que le quedan al giro
     private int score, record;
 
     @Override public void init() {
@@ -20,7 +20,7 @@ class CoinScene extends Scene {
             add(new Node(model("models/arbol.obj")).at(i, 0, -HALF + 0.8f).size(3).onFloor());
             add(new Node(model("models/caja.obj")).at(i + 2, 0, -HALF + 2.5f).size(1.2f).onFloor());
         }
-        player = add(new Node(cube).color(0x3B6FE0));
+        player = add(new Node(model("models/demonio.obj")).size(2.6f).onFloor());
         for (int i = 0; i < 6; i++) coins.add(add(new Node(sphere).size(0.7f, 0.7f, 0.2f).color(0xFFD23F)));
         for (int i = 0; i < 4; i++) enemies.add(add(new Node(cube).color(0xE0453B)));
         restart();
@@ -28,7 +28,8 @@ class CoinScene extends Scene {
 
     private void restart() {
         score = 0;
-        player.at(0, 0.5f, 0);
+        player.at(0, 0, 0).onFloor();
+        attack = 0;
         for (Node c : coins) place(c, 0.6f);
         for (Node e : enemies) place(e, 0.5f);
     }
@@ -47,15 +48,15 @@ class CoinScene extends Scene {
         if (Math.abs(in.stickX) + Math.abs(in.stickY) > 0.1f)
             player.ry = (float) Math.toDegrees(Math.atan2(in.stickX, in.stickY));
 
-        boolean jump = in.takeAction();
-        if (jump && player.y <= 0.5f) speedY = 8;
-        speedY -= 20 * dt;
-        player.y += speedY * dt;
-        if (player.y < 0.5f) { player.y = 0.5f; speedY = 0; }
+        if (in.takeAction() && attack <= 0) attack = 0.4f;
+        if (attack > 0) {
+            attack -= dt;
+            player.ry += 900 * dt; // una vuelta completa dando espadazos
+        }
 
         for (Node c : coins) {
             c.ry += 180 * dt;
-            if (player.touches(c)) {
+            if (near(c, 0.9f)) {
                 record = Math.max(record, ++score);
                 place(c, 0.6f);
             }
@@ -67,11 +68,18 @@ class CoinScene extends Scene {
             e.x += dx / d * speed * dt;
             e.z += dz / d * speed * dt;
             e.ry = time * 90;
-            if (player.touches(e)) { restart(); break; }
+            if (attack > 0 && near(e, 1.8f)) {
+                record = Math.max(record, ++score);
+                place(e, 0.5f);
+            } else if (near(e, 0.8f)) { restart(); break; }
         }
 
         follow(player, 8, 10);
-        hud = "Monedas: " + score + "   Récord: " + record;
+        hud = "Puntos: " + score + "   Récord: " + record;
+    }
+
+    private boolean near(Node n, float distance) {
+        return Math.hypot(n.x - player.x, n.z - player.z) < distance;
     }
 
     private static float clamp(float v) {

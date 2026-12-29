@@ -22,7 +22,7 @@ class Renderer3D implements GLSurfaceView.Renderer {
     private static final String PRECISION =
         "\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n";
     private static final String FS = PRECISION +
-        "uniform vec3 uColor, uSky, uLight; uniform sampler2D uTex, uShadow; uniform float uShadowOn;" +
+        "uniform vec3 uColor, uSky, uLight; uniform sampler2D uTex, uShadow; uniform float uShadowOn, uGlow;" +
         "varying vec3 vNormal; varying vec4 vShadow; varying vec2 vUv; varying float vFog;" +
         "float lit(vec2 uv, float depth){" +
         " float near = dot(texture2D(uShadow, uv), vec4(1.0, 1.0/255.0, 1.0/65025.0, 1.0/16581375.0));" +
@@ -34,7 +34,7 @@ class Renderer3D implements GLSurfaceView.Renderer {
         "  float depth = p.z - max(0.004 * (1.0 - ndl), 0.0012); float t = 1.0 / " + SHADOW_SIZE + ".0;" +
         "  sun = (lit(p.xy, depth) + lit(p.xy + vec2(t,0.0), depth) +" +
         "         lit(p.xy + vec2(0.0,t), depth) + lit(p.xy + vec2(t,t), depth)) * 0.25; }" +
-        " vec3 color = tex.rgb * uColor * (0.4 + 0.6 * ndl * sun);" +
+        " vec3 color = tex.rgb * uColor * mix(0.4 + 0.6 * ndl * sun, 1.0, uGlow);" +
         " gl_FragColor = vec4(mix(color, uSky, vFog), 1.0); }";
     private static final String DEPTH_VS =
         "uniform mat4 uMvp; attribute vec3 aPos; void main(){ gl_Position = uMvp * vec4(aPos,1.0); }";
@@ -46,7 +46,7 @@ class Renderer3D implements GLSurfaceView.Renderer {
     private final Input input;
     private final Runnable afterFrame;
     private int program, depthProgram, generation, width, height;
-    private int aPos, aNormal, aUv, uMvp, uModel, uNormal, uLightVp, uLight, uEye, uFog, uColor, uSky, uShadowOn;
+    private int aPos, aNormal, aUv, uMvp, uModel, uNormal, uLightVp, uLight, uEye, uFog, uColor, uSky, uShadowOn, uGlow;
     private int dPos, dMvp, shadowFbo, shadowTex;
     private boolean canShadow, started;
     private Texture white;
@@ -90,7 +90,7 @@ class Renderer3D implements GLSurfaceView.Renderer {
         aUv = GLES20.glGetAttribLocation(program, "aUv");
         uMvp = loc("uMvp"); uModel = loc("uModel"); uNormal = loc("uNormal"); uLightVp = loc("uLightVp");
         uLight = loc("uLight"); uEye = loc("uEye"); uFog = loc("uFog"); uColor = loc("uColor");
-        uSky = loc("uSky"); uShadowOn = loc("uShadowOn");
+        uSky = loc("uSky"); uShadowOn = loc("uShadowOn"); uGlow = loc("uGlow");
         GLES20.glUseProgram(program);
         GLES20.glUniform1i(loc("uTex"), 0);
         GLES20.glUniform1i(loc("uShadow"), 1);
@@ -201,6 +201,7 @@ class Renderer3D implements GLSurfaceView.Renderer {
                 else GLES20.glEnable(GLES20.GL_CULL_FACE);
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, (m.texture != null ? m.texture : white).id(generation));
                 GLES20.glUniform3f(uColor, n.r * m.r, n.g * m.g, n.b * m.b);
+                GLES20.glUniform1f(uGlow, m.glow ? 1 : 0);
                 m.bind(generation, aPos, aNormal, aUv);
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, m.count());
             }
