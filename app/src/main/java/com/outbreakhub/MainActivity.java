@@ -24,6 +24,7 @@ public class MainActivity extends Activity {
     private static final String EMULATOR = "xyz.aethersx2.android";
     private static final String[] TITLES = {"Outbreak · File #1", "Outbreak · File #2"};
     private static final String[] SERIALS = {DiscCheck.FILE1, DiscCheck.FILE2};
+    private static final String[] PAL = {"SLES-51589", "SLES-53319"};
     private static final String[] VERSIONS = {"2.00", "1.05"};
 
     private SharedPreferences prefs;
@@ -62,7 +63,7 @@ public class MainActivity extends Activity {
         card.setLayoutParams(lp);
         card.addView(text(TITLES[i], 21, "#FFFFFF"));
         String uri = prefs.getString("iso" + i, null);
-        card.addView(text(uri == null ? "Sin disco. Necesita " + SERIALS[i] + " (NTSC-U)"
+        card.addView(text(uri == null ? "Sin disco. Necesita " + SERIALS[i] + " (NTSC-U) o " + PAL[i] + " (PAL)"
                 : prefs.getString("info" + i, ""), 13, "#C8BCB4"));
         card.addView(button(uri == null ? "Elegir ISO" : "Cambiar ISO", v -> pick(i)));
         if (uri != null) card.addView(button("Jugar", v -> play(Uri.parse(uri))));
@@ -84,13 +85,15 @@ public class MainActivity extends Activity {
         try (ParcelFileDescriptor fd = getContentResolver().openFileDescriptor(uri, "r");
              FileInputStream in = new FileInputStream(fd.getFileDescriptor())) {
             DiscCheck.Disc disc = DiscCheck.read(in.getChannel());
-            if (!disc.serial.equals(SERIALS[slot])) {
+            boolean pal = disc.serial.equals(PAL[slot]);
+            if (!pal && !disc.serial.equals(SERIALS[slot])) {
                 message("Ese no es el disco", "Encontré " + disc.serial + " y aquí va " + SERIALS[slot] + ".");
                 return;
             }
             getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
             String info = "✓ " + disc.serial + " versión " + disc.version
-                    + (disc.version.equals(VERSIONS[slot]) ? "" : " (reo pide la " + VERSIONS[slot] + ")");
+                    + (pal ? " (PAL: sirve en el emulador, no en reo)"
+                    : disc.version.equals(VERSIONS[slot]) ? "" : " (reo pide la " + VERSIONS[slot] + ")");
             prefs.edit().putString("iso" + slot, uri.toString()).putString("info" + slot, info).apply();
             draw();
         } catch (Exception e) {
