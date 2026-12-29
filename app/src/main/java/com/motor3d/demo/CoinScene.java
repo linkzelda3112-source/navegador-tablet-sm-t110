@@ -15,9 +15,10 @@ class CoinScene extends Scene {
     @Override public void init() {
         Mesh cube = Mesh.cube(), sphere = Mesh.sphere(14, 10);
         add(new Node(cube).at(0, -0.5f, 0).size(HALF * 2, 1, HALF * 2).color(0x5DAA55));
+        // Modelos de assets/models: árboles (.obj + .mtl) y cajas con textura
         for (int i = -8; i <= 8; i += 4) {
-            add(new Node(cube).at(i, 0.6f, -HALF - 0.5f).size(1.2f, 1.2f, 1).color(0x8A7A66));
-            add(new Node(sphere).at(i, 1.8f, -HALF - 0.5f).size(1.6f, 1.6f, 1.6f).color(0x2F7D3A));
+            add(new Node(model("models/arbol.obj")).at(i, 0, -HALF + 0.8f).size(3).onFloor());
+            add(new Node(model("models/caja.obj")).at(i + 2, 0, -HALF + 2.5f).size(1.2f).onFloor());
         }
         player = add(new Node(cube).color(0x3B6FE0));
         for (int i = 0; i < 6; i++) coins.add(add(new Node(sphere).size(0.7f, 0.7f, 0.2f).color(0xFFD23F)));
@@ -69,11 +70,7 @@ class CoinScene extends Scene {
             if (player.touches(e)) { restart(); break; }
         }
 
-        camX = player.x * 0.6f;
-        camZ = player.z + 10;
-        camY = 8;
-        lookX = player.x * 0.6f;
-        lookZ = player.z;
+        follow(player, 8, 10);
         hud = "Monedas: " + score + "   Récord: " + record;
     }
 

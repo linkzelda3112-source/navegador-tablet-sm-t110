@@ -22,6 +22,7 @@ public abstract class GameActivity extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         final Scene scene = createScene();
+        scene.assets = getAssets();
         final Hud hud = new Hud(this, scene);
         gl = new GLSurfaceView(this) {
             @Override public boolean onTouchEvent(MotionEvent e) {
